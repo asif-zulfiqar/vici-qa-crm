@@ -10,7 +10,14 @@ export type Column<T> = {
   className?: string;
   /** Plain value for CSV and PDF. Leave out for columns that are not data (e.g. a play button). */
   exportValue?: (row: T) => CellValue;
+  /** Only in CSV / PDF, not on screen (e.g. the name, shown inside another cell on screen). */
+  exportOnly?: boolean;
 };
+
+/** The columns shown on screen. */
+export function screenColumns<T>(columns: readonly Column<T>[]): Column<T>[] {
+  return columns.filter((c) => !c.exportOnly);
+}
 
 /** The columns that go into an export, in table order. */
 export function exportColumns<T>(columns: readonly Column<T>[]): ExportColumn<T>[] {

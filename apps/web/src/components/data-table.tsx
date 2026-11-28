@@ -3,13 +3,13 @@
 import type { ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { Column } from "@/lib/columns";
+import { screenColumns, type Column } from "@/lib/columns";
 import { cn } from "@/lib/utils";
 
 const alignClass = (align: Column<unknown>["align"]) => (align === "right" ? "text-right tabular-nums" : "");
 
 export function DataTable<T>({
-  columns,
+  columns: allColumns,
   rows,
   rowKey,
   isLoading = false,
@@ -31,6 +31,7 @@ export function DataTable<T>({
   /** For screen readers: what the table shows. */
   caption?: string;
 }) {
+  const columns = screenColumns(allColumns);
   return (
     <div className="rounded-lg border bg-card">
       <Table>

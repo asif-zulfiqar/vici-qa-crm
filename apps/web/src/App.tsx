@@ -12,12 +12,14 @@ import {
 } from "@/auth/guards";
 import { AppLayout } from "@/components/layout/app-layout";
 import { NAV_ITEMS, type PageId } from "@/lib/nav";
+import { AdminSettingsPage } from "@/pages/admin-settings/admin-settings-page";
+import { AdminStatusesPage } from "@/pages/admin-statuses/admin-statuses-page";
+import { AdminUsersPage } from "@/pages/admin-users/admin-users-page";
 import { AgentsPage } from "@/pages/agents/agents-page";
 import { CallsPage } from "@/pages/calls/calls-page";
 import { LiveFloorPage } from "@/pages/live-floor/live-floor-page";
 import { LoginPage } from "@/pages/login/login-page";
 import { NotFoundPage } from "@/pages/not-found/not-found-page";
-import { PlaceholderPage } from "@/pages/placeholder/placeholder-page";
 import { SyncHealthPage } from "@/pages/sync-health/sync-health-page";
 
 const PAGES: Record<PageId, ReactNode> = {
@@ -25,9 +27,9 @@ const PAGES: Record<PageId, ReactNode> = {
   calls: <CallsPage />,
   agents: <AgentsPage />,
   sync: <SyncHealthPage />,
-  "admin-users": <PlaceholderPage title="Users" step={9} />,
-  "admin-statuses": <PlaceholderPage title="Statuses" step={10} />,
-  "admin-settings": <PlaceholderPage title="Settings" step={11} />,
+  "admin-users": <AdminUsersPage />,
+  "admin-statuses": <AdminStatusesPage />,
+  "admin-settings": <AdminSettingsPage />,
 };
 
 const router = createBrowserRouter([
