@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, isMissingRoute } from "@/lib/api";
 
 export function Spinner({ label = "Loading…" }: { label?: string }) {
   return (
@@ -40,6 +40,7 @@ export function ErrorState({
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
         <p>{errorMessage(error)}</p>
+        {isMissingRoute(error) && <p>The server does not have this data yet. It appears here once the API route is live.</p>}
         {(onRetry || children) && (
           <div className="mt-2 flex gap-2">
             {onRetry && (

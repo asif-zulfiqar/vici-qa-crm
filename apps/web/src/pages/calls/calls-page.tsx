@@ -17,14 +17,17 @@ import { Pagination } from "@/components/pagination";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/hooks/use-can";
 import { useFilters } from "@/hooks/use-filters";
+import { useOutcomeOptions } from "@/hooks/use-outcome-options";
 import { api } from "@/lib/api";
 import {
   CALLS_EXTRA_KEYS,
   CALLS_FILTER_FIELDS,
   CALLS_PAGE_SIZE,
   callsApiQuery,
+  callsCsvQuery,
   describeCallsExtras,
   MAX_MIN_LENGTH_SEC,
+  outcomeFilterOptions,
   parseCallsParams,
 } from "@/lib/calls-query";
 import { describeFilters, rangeError } from "@/lib/filters";
@@ -46,6 +49,8 @@ export function CallsPage() {
   const p = useMemo(() => parseCallsParams(params), [params]);
   const canListen = useCan("calls.listen");
   const [playing, setPlaying] = useState<CallItem | null>(null);
+  const outcomes = useOutcomeOptions();
+  const outcomeOptions = useMemo(() => outcomeFilterOptions(outcomes.data?.items ?? []), [outcomes.data]);
 
   const problem = rangeError(filters);
   const apiQuery = callsApiQuery(filters, p);
@@ -68,7 +73,7 @@ export function CallsPage() {
   const data = query.data;
   const info = data ? pageInfo(data.page, data.pageSize, data.total) : null;
   const subtitle = describeFilters(filters, CALLS_FILTER_FIELDS, [
-    ...describeCallsExtras(p),
+    ...describeCallsExtras(p, outcomes.data?.items.find((c) => c.key === p.outcome)?.name),
     data && info ? `Page ${data.page} of ${info.pageCount} (${data.items.length} of ${data.total} calls)` : null,
   ]);
 
@@ -89,6 +94,7 @@ export function CallsPage() {
             rows={data?.items}
             subtitle={subtitle}
             range={filters}
+            csv={{ path: "/calls", query: callsCsvQuery(filters, p) }}
           />
         }
       />
@@ -104,12 +110,12 @@ export function CallsPage() {
           />
         </FilterItem>
         <FilterItem label="Outcome">
-          <CommitInput
-            ariaLabel="Outcome category key"
-            placeholder="category key"
-            className="w-32"
+          <OptionSelect
+            ariaLabel="Outcome category"
+            allLabel="All outcomes"
             value={p.outcome}
-            onCommit={(outcome) => setPageParams({ outcome })}
+            onChange={(outcome) => setPageParams({ outcome })}
+            options={outcomeOptions}
           />
         </FilterItem>
         <FilterItem label="Min length (s)">

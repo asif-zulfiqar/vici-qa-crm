@@ -1,11 +1,12 @@
 // Call detail (R8) in a drawer: the call's fields, the player, and the other calls to the same
-// phone number (newest first, at most 50). The open call is `?call=<recordingId>` in the URL,
-// so a copied link opens the same call.
+// phone number (newest first, at most 50). A second tab shows the lead's history (Task 05).
+// The open call is `?call=<recordingId>` in the URL, so a copied link opens the same call.
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { CallDetailResponse, CallItem } from "@vici/shared";
 import { OutcomeBadge } from "@/components/badges";
 import { CallPlayer } from "@/components/call-player";
+import { Segmented } from "@/components/form-field";
 import { DataTable } from "@/components/data-table";
 import { ErrorState, Spinner } from "@/components/page-state";
 import { TimeCell } from "@/components/time-cell";
@@ -14,7 +15,9 @@ import { useCan } from "@/hooks/use-can";
 import { ApiRequestError, api } from "@/lib/api";
 import type { Column } from "@/lib/columns";
 import { formatDateEt, formatEtPkt, formatLength } from "@/lib/time";
+import { AgentLink } from "@/components/agent-link";
 import { LeadCell, StatusCell } from "./call-cells";
+import { LeadHistory } from "./lead-history";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -35,6 +38,7 @@ const otherColumns: Column<CallItem>[] = [
 
 export function CallDetail({ data, onOpenCall }: { data: CallDetailResponse; onOpenCall: (recordingId: string) => void }) {
   const canListen = useCan("calls.listen");
+  const [tab, setTab] = useState<"call" | "lead">("call");
   const { call, otherCalls } = data;
   return (
     <div className="grid gap-6 px-4 pb-6">
@@ -43,52 +47,68 @@ export function CallDetail({ data, onOpenCall }: { data: CallDetailResponse; onO
         <CallPlayer key={call.recordingId} recordingId={call.recordingId} durationSec={call.durationSec} />
       )}
 
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-        <Field label="Time">
-          {formatDateEt(call.startedAt, true)}
-          <div className="text-xs text-muted-foreground tabular-nums">{formatEtPkt(call.startedAt)}</div>
-        </Field>
-        <Field label="Agent">{call.vicidialUser}</Field>
-        <Field label="Phone">
-          <span className="tabular-nums">{call.phone ?? "—"}</span>
-        </Field>
-        <Field label="Lead">
-          <LeadCell call={call} />
-        </Field>
-        <Field label="Campaign">{call.campaignId ?? "—"}</Field>
-        <Field label="List">{call.listId ?? "—"}</Field>
-        <Field label="Status">
-          <StatusCell call={call} />
-        </Field>
-        <Field label="Outcome">
-          <OutcomeBadge outcome={call.outcome} />
-        </Field>
-        <Field label="Recording length">
-          <span className="tabular-nums">{formatLength(call.durationSec)}</span>
-        </Field>
-        <Field label="Call length (VICIdial log)">
-          <span className="tabular-nums">{formatLength(call.callLengthSec)}</span>
-        </Field>
-        <Field label="Hung up by">{call.hangupReason ?? "—"}</Field>
-        <Field label="Recording id">
-          <span className="break-all tabular-nums">{call.recordingId}</span>
-        </Field>
-      </dl>
+      <Segmented
+        ariaLabel="Show"
+        value={tab}
+        options={[
+          { value: "call", label: "This call" },
+          { value: "lead", label: "Lead history" },
+        ]}
+        onChange={setTab}
+      />
 
-      <section className="grid gap-2">
-        <h3 className="text-sm font-medium">
-          Other calls to this number{" "}
-          <span className="font-normal text-muted-foreground">({otherCalls.length === 50 ? "newest 50" : otherCalls.length})</span>
-        </h3>
-        <DataTable
-          columns={otherColumns}
-          rows={otherCalls}
-          rowKey={(c) => c.recordingId}
-          empty={call.phone ? "No other calls to this number." : "This call has no phone number."}
-          onRowClick={(c) => onOpenCall(c.recordingId)}
-          caption="Other calls to the same phone number"
-        />
-      </section>
+      {tab === "lead" && <LeadHistory call={call} onOpenCall={onOpenCall} />}
+      {tab === "call" && (
+        <>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+            <Field label="Time">
+              {formatDateEt(call.startedAt, true)}
+              <div className="text-xs text-muted-foreground tabular-nums">{formatEtPkt(call.startedAt)}</div>
+            </Field>
+            <Field label="Agent">
+              <AgentLink agent={{ vicidialUser: call.vicidialUser, fullName: null }} />
+            </Field>
+            <Field label="Phone">
+              <span className="tabular-nums">{call.phone ?? "—"}</span>
+            </Field>
+            <Field label="Lead">
+              <LeadCell call={call} />
+            </Field>
+            <Field label="Campaign">{call.campaignId ?? "—"}</Field>
+            <Field label="List">{call.listId ?? "—"}</Field>
+            <Field label="Status">
+              <StatusCell call={call} />
+            </Field>
+            <Field label="Outcome">
+              <OutcomeBadge outcome={call.outcome} />
+            </Field>
+            <Field label="Recording length">
+              <span className="tabular-nums">{formatLength(call.durationSec)}</span>
+            </Field>
+            <Field label="Call length (VICIdial log)">
+              <span className="tabular-nums">{formatLength(call.callLengthSec)}</span>
+            </Field>
+            <Field label="Hung up by">{call.hangupReason ?? "—"}</Field>
+            <Field label="Recording id">
+              <span className="break-all tabular-nums">{call.recordingId}</span>
+            </Field>
+          </dl>
+          <section className="grid gap-2">
+            <h3 className="text-sm font-medium">
+              Other calls to this number{" "}
+              <span className="font-normal text-muted-foreground">({otherCalls.length === 50 ? "newest 50" : otherCalls.length})</span>
+            </h3>
+            <DataTable
+              columns={otherColumns}
+              rows={otherCalls}
+              rowKey={(c) => c.recordingId}
+              empty={call.phone ? "No other calls to this number." : "This call has no phone number."}
+              onRowClick={(c) => onOpenCall(c.recordingId)}
+              caption="Other calls to the same phone number"
+            />
+          </section>
+        </>
+      )}
     </div>
   );
 }
@@ -146,7 +166,7 @@ export function CallDetailSheet({
             )}
           </div>
         )}
-        {query.data && <CallDetail data={query.data} onOpenCall={onOpenCall} />}
+        {query.data && <CallDetail key={query.data.call.recordingId} data={query.data} onOpenCall={onOpenCall} />}
       </SheetContent>
     </Sheet>
   );

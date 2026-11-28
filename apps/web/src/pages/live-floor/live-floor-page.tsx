@@ -2,6 +2,7 @@
 // 30 s (the worker reads the dialer every 30 s; faster would show nothing new). Between
 // refreshes "time in status" counts up every second. When the data is older than 2 minutes
 // the API says `stale`: then we warn and stop counting, so old data never looks live.
+// Alerts (agents over a limit) show above the tiles; clicking an agent opens their live drawer.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { LiveFloorAgent, LiveFloorResponse } from "@vici/shared";
 import { TriangleAlert } from "lucide-react";
@@ -21,7 +22,10 @@ import { describeFilters } from "@/lib/filters";
 import { liveSeconds, minutesOld } from "@/lib/live";
 import { TONE_TEXT, type StatusTone } from "@/lib/status";
 import { formatLength, formatTimeEt, formatTimePkt } from "@/lib/time";
+import { textParam } from "@/lib/url-params";
 import { cn } from "@/lib/utils";
+import { LiveAgentSheet } from "./live-agent-sheet";
+import { LiveAlerts } from "./live-alerts";
 
 const LIVE_FLOOR_REFRESH_MS = 30_000;
 
@@ -51,7 +55,9 @@ function SummaryTiles({ summary }: { summary: LiveFloorResponse["summary"] }) {
 }
 
 export function LiveFloorPage() {
-  const { filters } = useFilters();
+  const { filters, params, setPageParams } = useFilters();
+  const openUser = textParam(params, "user") || null;
+  const openAgent = (vicidialUser: string | null) => setPageParams({ user: vicidialUser });
   const now = useNow(1000);
   const query = useQuery({
     queryKey: ["live-floor", filters.team],
@@ -149,6 +155,8 @@ export function LiveFloorPage() {
         </div>
       )}
 
+      <LiveAlerts team={filters.team} onOpenAgent={openAgent} />
+
       {query.isPending && <Spinner />}
 
       {data && (
@@ -158,11 +166,15 @@ export function LiveFloorPage() {
             columns={columns}
             rows={data.agents}
             rowKey={(a) => a.vicidialUser}
+            onRowClick={(a) => openAgent(a.vicidialUser)}
+            rowClassName={(a) => (a.vicidialUser === openUser ? "bg-muted/60" : undefined)}
             empty={filters.team ? `Nobody of team ${filters.team} is logged in right now.` : "Nobody is logged in right now."}
             caption="Agents logged in now"
           />
         </>
       )}
+
+      <LiveAgentSheet vicidialUser={openUser} onClose={() => openAgent(null)} />
     </div>
   );
 }

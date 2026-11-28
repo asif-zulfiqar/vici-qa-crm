@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { adminKeys } from "@/hooks/use-admin";
+import { OUTCOME_OPTIONS_KEY } from "@/hooks/use-outcome-options";
 import { useSave } from "@/hooks/use-save";
 import { api } from "@/lib/api";
 import { formErrors } from "@/lib/form-errors";
@@ -94,6 +95,7 @@ export function CategoryForm({ category, onDone }: { category: AdminOutcomeCateg
     // Names and colours appear in the mapping table and in every call's outcome.
     void queryClient.invalidateQueries({ queryKey: adminKeys.categories });
     void queryClient.invalidateQueries({ queryKey: adminKeys.statuses });
+    void queryClient.invalidateQueries({ queryKey: OUTCOME_OPTIONS_KEY });
     void queryClient.invalidateQueries({ queryKey: ["calls"] });
     void queryClient.invalidateQueries({ queryKey: ["call"] });
     onDone();

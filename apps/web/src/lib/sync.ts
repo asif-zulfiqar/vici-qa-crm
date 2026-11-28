@@ -50,3 +50,21 @@ export function describeSyncProblems(problems: SyncProblem[]): string {
     .map((p) => `${p.job} (${[p.failed && "failed", p.late && "late"].filter(Boolean).join(", ")})`)
     .join(", ");
 }
+
+/**
+ * Whether the banner on every page shows, and why. Task 05 adds `banner` and `bannerReasons`
+ * to /api/sync/health: when they are there, the API decides (a late job, a failed live floor
+ * run, or a disposition check that is not ok). Before that: any failed or late job.
+ */
+export function bannerState(health: SyncHealthResponse): { show: boolean; reasons: string } {
+  const problems = describeSyncProblems(syncProblems(health));
+  if (health.banner === undefined) return { show: problems !== "", reasons: problems };
+  if (!health.banner) return { show: false, reasons: "" };
+  const reasons = health.bannerReasons?.filter((r) => r.trim() !== "").join("; ");
+  return { show: true, reasons: reasons || problems || "see the sync health page" };
+}
+
+/** "+3", "-2", "0" */
+export function signed(n: number): string {
+  return n > 0 ? `+${n}` : String(n);
+}

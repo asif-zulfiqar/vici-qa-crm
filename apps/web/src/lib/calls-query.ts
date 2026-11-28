@@ -56,12 +56,31 @@ export function callsApiQuery(filters: Filters, p: CallsPageParams): Record<stri
 }
 
 /** The page's own filters in words, for the export line. */
-export function describeCallsExtras(p: CallsPageParams): string[] {
+export function describeCallsExtras(p: CallsPageParams, outcomeName?: string): string[] {
   const parts: string[] = [];
   if (p.status) parts.push(`Status ${p.status}`);
-  if (p.outcome) parts.push(`Outcome ${p.outcome}`);
+  if (p.outcome) parts.push(`Outcome ${outcomeName ?? p.outcome}`);
   if (p.minLengthSec !== undefined) parts.push(`Min length ${p.minLengthSec} s`);
   if (p.hasStatus === "yes") parts.push("With a status");
   if (p.hasStatus === "no") parts.push("Without a status yet");
   return parts;
+}
+
+/**
+ * The outcome dropdown: active categories first (in the API's order), then inactive ones marked
+ * "(inactive)". A key from the URL that is not in the list still shows (OptionSelect keeps it).
+ */
+export function outcomeFilterOptions(items: readonly { key: string; name: string; active: boolean }[]): { value: string; label: string }[] {
+  return [...items.filter((c) => c.active), ...items.filter((c) => !c.active)].map((c) => ({
+    value: c.key,
+    label: c.active ? c.name : `${c.name} (inactive)`,
+  }));
+}
+
+/** The calls CSV export: the same filters, without paging (the API sends every row). */
+export function callsCsvQuery(filters: Filters, p: CallsPageParams): Record<string, QueryValue> {
+  const query = callsApiQuery(filters, p);
+  delete query.page;
+  delete query.pageSize;
+  return query;
 }

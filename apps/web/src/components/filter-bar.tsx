@@ -20,6 +20,7 @@ import {
   resetPatch,
   type FilterField,
 } from "@/lib/filters";
+import { metricsRangeError } from "@/lib/metrics";
 import { cn } from "@/lib/utils";
 import { OptionSelect } from "./option-select";
 
@@ -81,7 +82,8 @@ export function FilterBar({
   const { filters, setFilters, setPageParams, params, today } = useFilters();
   const { allowed: agentListAllowed, agents, teams } = useAgents();
   const has = (field: FilterField) => fields.includes(field);
-  const error = has("dates") ? rangeError(filters) : null;
+  // With a period, the hour period has its own (shorter) limit.
+  const error = has("dates") ? (has("period") ? metricsRangeError(filters) : rangeError(filters)) : null;
   const extraActive = extraKeys.some((key) => params.has(key));
 
   function reset() {

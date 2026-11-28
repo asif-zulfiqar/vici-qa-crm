@@ -1,6 +1,6 @@
-// Saves text as a file in the browser (no server round trip).
-export function downloadText(fileName: string, text: string, mimeType: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: mimeType }));
+// Saves text or a blob as a file in the browser.
+export function downloadBlob(fileName: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;
@@ -9,4 +9,8 @@ export function downloadText(fileName: string, text: string, mimeType: string): 
   link.remove();
   // Give the browser a moment to start the download before the URL is freed.
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadText(fileName: string, text: string, mimeType: string): void {
+  downloadBlob(fileName, new Blob([text], { type: mimeType }));
 }

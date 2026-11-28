@@ -7,6 +7,7 @@ import {
   formatDay,
   formatDuration,
   formatEtPkt,
+  formatHourEt,
   formatLength,
   formatStamp,
   formatTimeEt,
@@ -93,5 +94,12 @@ describe("durations", () => {
   it("shows a dash for a missing value", () => {
     expect(formatDuration(null)).toBe("—");
     expect(formatLength(undefined)).toBe("—");
+  });
+});
+
+describe("formatHourEt", () => {
+  it("gives the Eastern hour for timeline ticks", () => {
+    expect(formatHourEt("2026-11-25T14:00:00Z")).toBe("9 AM");
+    expect(formatHourEt("2026-07-15T17:00:00Z")).toBe("1 PM");
   });
 });

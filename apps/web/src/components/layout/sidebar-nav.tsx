@@ -2,10 +2,16 @@
 import { NavLink } from "react-router";
 import {
   Activity,
+  ChartColumn,
+  CalendarClock,
+  ClipboardList,
+  Coffee,
   PhoneCall,
+  ChartPie,
   RefreshCw,
   Settings,
   Tags,
+  Trophy,
   UserCog,
   Users,
   type LucideIcon,
@@ -18,13 +24,19 @@ const ICONS: Record<PageId, LucideIcon> = {
   "live-floor": Activity,
   calls: PhoneCall,
   agents: Users,
+  callbacks: CalendarClock,
+  metrics: ChartColumn,
+  pauses: Coffee,
+  dispositions: ChartPie,
+  results: Trophy,
+  timesheet: ClipboardList,
   sync: RefreshCw,
   "admin-users": UserCog,
   "admin-statuses": Tags,
   "admin-settings": Settings,
 };
 
-const GROUPS: NavItem["group"][] = ["monitor", "admin"];
+const GROUPS: NavItem["group"][] = ["monitor", "reports", "admin"];
 
 export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const items = visibleNav(useCurrentUser().permissions);

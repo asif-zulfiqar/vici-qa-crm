@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SyncHealthResponse, SyncJobHealth, SyncRun } from "@vici/shared";
-import { describeSyncProblems, formatAgo, formatInterval, runDurationSec, syncProblems } from "../src/lib/sync";
+import { bannerState, describeSyncProblems, formatAgo, formatInterval, runDurationSec, signed, syncProblems } from "../src/lib/sync";
 
 describe("formatInterval", () => {
   it.each([
@@ -82,5 +82,36 @@ describe("syncProblems", () => {
   it("a job can be failed and late at once", () => {
     const problems = syncProblems(health([job("calls", run("failed"), true)]));
     expect(describeSyncProblems(problems)).toBe("calls (failed, late)");
+  });
+});
+
+describe("bannerState", () => {
+  it("before Task 05 (no banner field): shows for a failed or late job", () => {
+    expect(bannerState(health([job("calls", run("success"), false)]))).toEqual({ show: false, reasons: "" });
+    expect(bannerState(health([job("calls", run("failed"), false)]))).toEqual({ show: true, reasons: "calls (failed)" });
+  });
+
+  it("follows the API's banner and its reasons when they are there", () => {
+    const failed = health([job("calls", run("failed"), false)]);
+    expect(bannerState({ ...failed, banner: false })).toEqual({ show: false, reasons: "" });
+    expect(
+      bannerState({ ...health([]), banner: true, bannerReasons: ["job calls is late", "disposition check differs"] }),
+    ).toEqual({ show: true, reasons: "job calls is late; disposition check differs" });
+  });
+
+  it("falls back to the job problems, then a plain hint, when the API gives no reasons", () => {
+    expect(bannerState({ ...health([job("calls", run("failed"), false)]), banner: true, bannerReasons: [] })).toEqual({
+      show: true,
+      reasons: "calls (failed)",
+    });
+    expect(bannerState({ ...health([]), banner: true })).toEqual({ show: true, reasons: "see the sync health page" });
+  });
+});
+
+describe("signed", () => {
+  it("puts a plus before positive numbers", () => {
+    expect(signed(3)).toBe("+3");
+    expect(signed(-2)).toBe("-2");
+    expect(signed(0)).toBe("0");
   });
 });

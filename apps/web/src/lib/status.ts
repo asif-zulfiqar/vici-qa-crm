@@ -53,3 +53,23 @@ export function safeHexColor(color: string | null | undefined): string | null {
   const value = color.trim();
   return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) ? value : null;
 }
+
+/** Solid fills per tone, for the timeline bands (same hues as the badges). */
+export const TONE_FILL: Record<StatusTone, string> = {
+  waiting: "bg-sky-500 dark:bg-sky-500",
+  incall: "bg-emerald-500 dark:bg-emerald-500",
+  paused: "bg-amber-400 dark:bg-amber-500",
+  dispo: "bg-violet-500 dark:bg-violet-400",
+  dead: "bg-rose-500 dark:bg-rose-400",
+  other: "bg-zinc-400 dark:bg-zinc-500",
+};
+
+/** Words for a tone, for legends. */
+export const TONE_LABEL: Record<StatusTone, string> = {
+  waiting: "Waiting (READY)",
+  incall: "In call",
+  paused: "Paused",
+  dispo: "Dispo",
+  dead: "Dead",
+  other: "Other",
+};

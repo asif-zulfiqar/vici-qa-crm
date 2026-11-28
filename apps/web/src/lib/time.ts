@@ -19,6 +19,7 @@ const timeEtSeconds = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
   second: "2-digit",
 });
+const hourEt = new Intl.DateTimeFormat("en-US", { timeZone: ET_ZONE, hour: "numeric" });
 const timePkt = new Intl.DateTimeFormat("en-US", { timeZone: PKT_ZONE, hour: "numeric", minute: "2-digit" });
 const dateEt = new Intl.DateTimeFormat("en-US", { timeZone: ET_ZONE, month: "short", day: "numeric" });
 const dateEtYear = new Intl.DateTimeFormat("en-US", {
@@ -54,6 +55,11 @@ export function easternDay(value: TimeInput = new Date()): string {
 /** "10:36 AM ET" */
 export function formatTimeEt(value: TimeInput, withSeconds = false): string {
   return `${clean((withSeconds ? timeEtSeconds : timeEt).format(toDate(value)))} ET`;
+}
+
+/** "9 AM" (Eastern), for hour ticks. */
+export function formatHourEt(value: TimeInput): string {
+  return clean(hourEt.format(toDate(value)));
 }
 
 /**

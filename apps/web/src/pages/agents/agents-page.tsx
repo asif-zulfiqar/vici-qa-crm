@@ -5,12 +5,14 @@
 import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { AgentDay, AgentsDailyResponse, AgentTimes, AgentTotal } from "@vici/shared";
+import { AgentLink } from "@/components/agent-link";
 import { DataTable } from "@/components/data-table";
 import { ExportButtons } from "@/components/export-buttons";
 import { FilterBar, FilterItem } from "@/components/filter-bar";
 import { PageHeader } from "@/components/page-header";
 import { ErrorState } from "@/components/page-state";
 import { agentLabel } from "@/hooks/use-agents";
+import { useCan } from "@/hooks/use-can";
 import { useFilters } from "@/hooks/use-filters";
 import { api } from "@/lib/api";
 import { sumTimes } from "@/lib/agent-times";
@@ -19,6 +21,7 @@ import { describeFilters, filtersToApiQuery, rangeError, type FilterField } from
 import { formatDay, formatDuration } from "@/lib/time";
 import { choiceParam } from "@/lib/url-params";
 import { cn } from "@/lib/utils";
+import { LoggedInChart } from "./logged-in-chart";
 
 const FIELDS: readonly FilterField[] = ["dates", "agent", "team"];
 const VIEWS = ["agents", "days"] as const;
@@ -52,10 +55,10 @@ function timeColumns<T extends AgentTimes>(): Column<T>[] {
 
 const isTotal = (r: { vicidialUser: string }) => r.vicidialUser === "";
 
-const agentColumn = <T extends { vicidialUser: string; fullName: string | null }>(): Column<T> => ({
+const agentColumn = <T extends { vicidialUser: string; fullName: string | null; statDate?: string }>(): Column<T> => ({
   id: "agent",
   header: "Agent",
-  cell: (r) => (isTotal(r) ? "Total" : <span className="font-medium">{agentLabel(r)}</span>),
+  cell: (r) => (isTotal(r) ? "Total" : <AgentLink agent={r} day={r.statDate} />),
   exportValue: (r) => (isTotal(r) ? "Total" : agentLabel(r)),
 });
 
@@ -79,6 +82,7 @@ const perDayColumns: Column<AgentDay | TotalRow>[] = [
 export function AgentsPage() {
   const { filters, params, setPageParams } = useFilters();
   const view: View = choiceParam(params, "view", VIEWS) || "agents";
+  const canSeeAll = useCan("agents.view");
   const problem = rangeError(filters);
   const apiQuery = filtersToApiQuery(filters, FIELDS);
 
@@ -96,7 +100,14 @@ export function AgentsPage() {
   }, [data]);
 
   const subtitle = describeFilters(filters, FIELDS, [view === "agents" ? "Per agent" : "Per day"]);
-  const exportProps = { title: "Agent totals", fileBase: "agents", subtitle, range: filters, footerRows: total };
+  const exportProps = {
+    title: "Agent totals",
+    fileBase: "agents",
+    subtitle,
+    range: filters,
+    footerRows: total,
+    csv: { path: "/agents/daily", query: apiQuery },
+  };
 
   return (
     <div>
@@ -117,7 +128,7 @@ export function AgentsPage() {
         }
       />
 
-      <FilterBar fields={FIELDS} extraKeys={["view"]}>
+      <FilterBar fields={FIELDS} extraKeys={["view", "loggedIn"]}>
         <FilterItem label="View">
           <div role="radiogroup" aria-label="View" className="flex h-8 rounded-lg border p-0.5">
             {VIEWS.map((v) => (
@@ -142,6 +153,12 @@ export function AgentsPage() {
       {query.isError && (
         <div className="mb-4">
           <ErrorState error={query.error} title="Could not load agent totals" onRetry={() => void query.refetch()} />
+        </div>
+      )}
+
+      {canSeeAll && problem === null && (
+        <div className="mb-4">
+          <LoggedInChart />
         </div>
       )}
 

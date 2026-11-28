@@ -1,5 +1,5 @@
 // Sync health (R23): one row per worker job (last run, status, rows, error, notes, late flag)
-// and the list of recent runs. Errors and notes are already cleaned by the worker (no
+// the disposition check and today's live floor gaps (Task 05), and the list of recent runs. Errors and notes are already cleaned by the worker (no
 // secrets, no phone numbers). Refreshed every minute.
 import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -23,6 +23,7 @@ import { pageInfo, parsePage } from "@/lib/paging";
 import { formatAgo, formatInterval, runDurationSec, SYNC_RUN_STATUSES, syncProblems } from "@/lib/sync";
 import { formatLength, formatStamp } from "@/lib/time";
 import { choiceParam, textParam } from "@/lib/url-params";
+import { DispoCheckSection, SnapshotGapsSection } from "./dispo-check";
 
 const RUNS_PAGE_SIZE = 50;
 
@@ -192,6 +193,13 @@ export function SyncHealthPage() {
         )}
       </section>
 
+      {health.data && (
+        <>
+          <DispoCheckSection health={health.data} />
+          <SnapshotGapsSection health={health.data} />
+        </>
+      )}
+
       <section>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-wrap items-end gap-3">
@@ -209,7 +217,14 @@ export function SyncHealthPage() {
               />
             </FilterItem>
           </div>
-          <ExportButtons title="Sync runs" fileBase="sync-runs" columns={runColumns} rows={runs.data?.items} subtitle={runsSubtitle} />
+          <ExportButtons
+            title="Sync runs"
+            fileBase="sync-runs"
+            columns={runColumns}
+            rows={runs.data?.items}
+            subtitle={runsSubtitle}
+            csv={{ path: "/sync/runs", query: { job, status } }}
+          />
         </div>
         {runs.isError && (
           <div className="mb-4">

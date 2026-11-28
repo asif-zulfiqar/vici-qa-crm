@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { callsApiQuery, describeCallsExtras, parseCallsParams } from "../src/lib/calls-query";
+import {
+  callsApiQuery,
+  callsCsvQuery,
+  describeCallsExtras,
+  outcomeFilterOptions,
+  parseCallsParams,
+} from "../src/lib/calls-query";
 import { parseFilters } from "../src/lib/filters";
 import { choiceParam, intParam, isRecordingId, patchParams } from "../src/lib/url-params";
 
@@ -51,7 +57,40 @@ describe("callsApiQuery", () => {
   });
 });
 
+describe("callsCsvQuery", () => {
+  it("sends the same filters without paging", () => {
+    const filters = parseFilters(params("from=2026-11-20&to=2026-11-26"), "2026-11-27");
+    const query = callsCsvQuery(filters, parseCallsParams(params("outcome=appointment&page=3")));
+    expect(query).not.toHaveProperty("page");
+    expect(query).not.toHaveProperty("pageSize");
+    expect(query).toMatchObject({ from: "2026-11-20", to: "2026-11-26", outcome: "appointment" });
+  });
+});
+
+describe("outcomeFilterOptions", () => {
+  it("lists active categories first, then inactive ones marked", () => {
+    expect(
+      outcomeFilterOptions([
+        { key: "old", name: "Old outcome", active: false },
+        { key: "appointment", name: "Appointment set", active: true },
+        { key: "callback", name: "Callback", active: true },
+      ]),
+    ).toEqual([
+      { value: "appointment", label: "Appointment set" },
+      { value: "callback", label: "Callback" },
+      { value: "old", label: "Old outcome (inactive)" },
+    ]);
+  });
+});
+
 describe("describeCallsExtras", () => {
+  it("uses the outcome's name when it is known", () => {
+    expect(describeCallsExtras(parseCallsParams(params("outcome=appointment")), "Appointment set")).toEqual([
+      "Outcome Appointment set",
+    ]);
+    expect(describeCallsExtras(parseCallsParams(params("outcome=appointment")))).toEqual(["Outcome appointment"]);
+  });
+
   it("names each page filter", () => {
     expect(describeCallsExtras(parseCallsParams(params("status=NI&minLengthSec=30&hasStatus=no")))).toEqual([
       "Status NI",
