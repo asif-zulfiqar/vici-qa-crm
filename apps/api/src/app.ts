@@ -26,6 +26,7 @@ import { audioLinkRoutes, audioStreamHandler, type AudioDeps } from "./routes/au
 import { callRoutes } from "./routes/calls";
 import { liveFloorRoutes } from "./routes/live-floor";
 import { meRoutes } from "./routes/me";
+import { outcomeCategoryRoutes } from "./routes/outcome-categories";
 import { syncRoutes } from "./routes/sync";
 import type { AccessService } from "./services/access";
 import type { AdminStore } from "./services/admin-store";
@@ -81,6 +82,7 @@ export function createApp(deps: AppDeps): { app: express.Express; routes: RouteI
   liveFloorRoutes(r, data);
   agentRoutes(r, data);
   callRoutes(r, data);
+  outcomeCategoryRoutes(r, data);
   audioLinkRoutes(r, data, deps.audio);
   syncRoutes(r, data);
   adminUserRoutes(r, deps.admin);

@@ -1,5 +1,6 @@
 // An in-memory ReadStore for api tests: the same methods as the Prisma store, over plain arrays.
 // All data is masked test data (phones 555-01xx, ids like 1001).
+import type { OutcomeCategoryOption } from "@vici/shared";
 import type { OutcomeCondition, OutcomeMapping } from "../src/lib/resolve-outcome";
 import type {
   AgentRecord,
@@ -17,6 +18,8 @@ export type FakeData = {
   dailyStats: DailyStatRecord[];
   calls: CallRecord[];
   mappings: OutcomeMapping[];
+  /** Outcome categories with their sort order (the fake sorts like the real query). */
+  categories: (OutcomeCategoryOption & { sortOrder: number })[];
   statusNames: Map<string, string | null>;
   syncRuns: SyncRunRecord[];
 };
@@ -27,6 +30,7 @@ export const emptyData = (): FakeData => ({
   dailyStats: [],
   calls: [],
   mappings: [],
+  categories: [],
   statusNames: new Map(),
   syncRuns: [],
 });
@@ -93,6 +97,11 @@ export function createFakeStore(data: FakeData = emptyData()): ReadStore {
     },
     async statusMappings() {
       return data.mappings;
+    },
+    async outcomeCategories() {
+      return [...data.categories]
+        .sort((a, b) => a.sortOrder - b.sortOrder || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+        .map(({ sortOrder: _sortOrder, ...category }) => category);
     },
     async statusNames() {
       return data.statusNames;

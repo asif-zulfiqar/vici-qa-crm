@@ -208,7 +208,44 @@ export type SyncJobHealth = {
 };
 
 /** GET /api/sync/health */
-export type SyncHealthResponse = { asOf: string; jobs: SyncJobHealth[] };
+export type SyncHealthResponse = {
+  asOf: string;
+  jobs: SyncJobHealth[];
+  /**
+   * Task 05. OPTIONAL until the api sends them; they become required then.
+   * VICIdial's own disposition counts vs ours, for today and yesterday.
+   */
+  dispoCheck?: DispoCheckDay[];
+  /** Task 05 (optional for now): today's periods over 2 minutes without a successful live-floor run. */
+  snapshotGaps?: SnapshotGap[];
+  /** Task 05 (optional for now): show a banner on every page (a job is late, the live floor failed, or dispoCheck is not ok). */
+  banner?: boolean;
+  /** Task 05 (optional for now): why `banner` is true, in words ("job calls is late"). */
+  bannerReasons?: string[];
+};
+
+/** One status of one day: VICIdial's count (call_dispo_report) vs the calls in our database. */
+export type DispoCheckRow = {
+  status: string;
+  statusName: string | null;
+  vicidial: number;
+  ours: number;
+  /** ours - vicidial */
+  difference: number;
+  /** false when the difference is over 5% of VICIdial's count and over 3 calls. */
+  ok: boolean;
+};
+
+export type DispoCheckDay = {
+  /** Eastern day "YYYY-MM-DD". */
+  day: string;
+  /** false: no counts from VICIdial for this day yet (rows is empty, ok is true). */
+  available: boolean;
+  ok: boolean;
+  rows: DispoCheckRow[];
+};
+
+export type SnapshotGap = { start: string; end: string; seconds: number };
 
 /** GET /api/sync/runs?job=&status=&page=&pageSize= (newest first) */
 export type SyncRunsResponse = Paged<SyncRun>;
@@ -326,3 +363,315 @@ export type AdminSetting = {
 
 /** GET /api/admin/settings (every registry key). PUT /api/admin/settings/:key answers with one AdminSetting. */
 export type AdminSettingsResponse = { items: AdminSetting[] };
+
+// ---------------------------------------------------------------------------
+// Outcome categories for filters (Calls page dropdown)
+// ---------------------------------------------------------------------------
+
+/** A category for a filter or a legend. `active: false` = deactivated, but old calls may still have it. */
+export type OutcomeCategoryOption = OutcomeRef & { active: boolean };
+
+/** GET /api/outcome-categories (calls.view), by sortOrder, then name. Inactive ones included. */
+export type OutcomeCategoriesResponse = { items: OutcomeCategoryOption[] };
+
+// ---------------------------------------------------------------------------
+// Task 05: metrics (per hour, day, week, month)
+//
+// Common query of every /api/metrics route:
+//   from, to   Eastern days "YYYY-MM-DD" (to defaults to from), at most 93 days; period=hour: 7
+//   period     hour | day | week | month   (default day)
+//   agent, team, campaign
+// Team scope and agents.view_own apply as on the other routes. With `format=csv` (and
+// reports.export) a route answers a CSV file instead of JSON: no JSON type for that.
+// ---------------------------------------------------------------------------
+
+export type MetricPeriod = "hour" | "day" | "week" | "month";
+
+/**
+ * One time bucket, US Eastern.
+ * `bucket` is its label: "2026-11-25 14:00" (hour 14:00-15:00), "2026-11-25" (day),
+ * "2026-11-23" (the week's Monday), "2026-11" (month).
+ * `start` is the bucket's first moment as an ISO string in UTC (for charts and sorting).
+ */
+export type Bucket = { bucket: string; start: string };
+
+/** Every metrics response starts with the range it answers for. */
+export type MetricsRange = { from: string; to: string; period: MetricPeriod };
+
+/** One agent in a row. */
+export type AgentRef = { vicidialUser: string; fullName: string | null };
+
+/** Shares are fractions 0..1 of the logged-in time; null when there is no logged-in time. */
+export type AgentMetricValues = AgentTimes & {
+  /** Distinct phone numbers called. */
+  numbersDialed: number;
+  /** talkSec / calls; null when there are no calls. */
+  talkPerCallSec: number | null;
+  talkShare: number | null;
+  pauseShare: number | null;
+  waitShare: number | null;
+};
+
+export type AgentMetricRow = AgentRef & Bucket & AgentMetricValues;
+
+/** All agents together in one bucket. `agents`: how many had logged-in time. */
+export type AgentMetricTotal = Bucket & AgentMetricValues & { agents: number };
+
+/** GET /api/metrics/agents (agents.view / agents.view_own) */
+export type MetricsAgentsResponse = MetricsRange & {
+  /** One row per agent per bucket (by bucket, then agent). */
+  rows: AgentMetricRow[];
+  /** One row per bucket. */
+  totals: AgentMetricTotal[];
+  /** Per bucket: totals divided by `agents` (the average agent). */
+  teamAverage: AgentMetricTotal[];
+};
+
+export type TalkScatterPoint = AgentRef & {
+  calls: number;
+  talkSec: number;
+  loggedInSec: number;
+  /** null when there are no calls. */
+  talkPerCallSec: number | null;
+  /** Talk seconds per logged-in hour; null when there is no logged-in time. */
+  talkPerLoggedInHourSec: number | null;
+};
+
+/** GET /api/metrics/talk-scatter (agents.view): one point per agent over the whole range. */
+export type MetricsTalkScatterResponse = { from: string; to: string; points: TalkScatterPoint[] };
+
+/** Seconds of one pause code. `code: null` = paused without a code. */
+export type PauseCodeSeconds = { code: string | null; seconds: number };
+
+export type PauseMetricRow = AgentRef & Bucket & { totalSec: number; byCode: PauseCodeSeconds[] };
+
+/**
+ * GET /api/metrics/pauses (agents.view / agents.view_own), from live-floor snapshots (each
+ * snapshot counts until the next one, at most 2 minutes). `byCode` is sorted by seconds.
+ */
+export type MetricsPausesResponse = MetricsRange & {
+  /** Every code in the answer, sorted (null last). */
+  codes: (string | null)[];
+  rows: PauseMetricRow[];
+  totals: (Bucket & { totalSec: number; byCode: PauseCodeSeconds[] })[];
+};
+
+export type StatusCount = { status: string | null; statusName: string | null; calls: number };
+/** `outcome: null` = calls whose status has no mapping. */
+export type OutcomeCount = { outcome: OutcomeRef | null; calls: number };
+
+export type DispositionValues = {
+  calls: number;
+  byStatus: StatusCount[];
+  byOutcome: OutcomeCount[];
+  /** Time in DISPO, from snapshots. */
+  dispoSec: number;
+};
+
+/** GET /api/metrics/dispositions (calls.view) */
+export type MetricsDispositionsResponse = MetricsRange & {
+  rows: (AgentRef & Bucket & DispositionValues)[];
+  totals: (Bucket & DispositionValues)[];
+};
+
+export type TimesheetDay = AgentRef & {
+  day: string;
+  /** First and last live-floor reading of the day (about 30 s accurate); null without readings. */
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  loggedInSec: number;
+};
+
+/** GET /api/metrics/timesheet?from=&to=&agent=&team= (agents.view / hr.view). No `period`: always per day. */
+export type MetricsTimesheetResponse = {
+  from: string;
+  to: string;
+  /** By day, then agent. */
+  rows: TimesheetDay[];
+  totals: (AgentRef & { days: number; loggedInSec: number })[];
+  grandTotal: { agents: number; days: number; loggedInSec: number };
+};
+
+/** GET /api/metrics/logged-in?period=day|month (agents.view): distinct agents logged in. */
+export type MetricsLoggedInResponse = {
+  from: string;
+  to: string;
+  period: "day" | "month";
+  buckets: (Bucket & { agents: number; vicidialUsers: string[] })[];
+};
+
+/**
+ * successes = calls whose outcome category is marked success (appointments).
+ * contacts = calls whose category is not one of no_answer, voicemail, ringing, dead_call; a
+ * call without a category is not a contact. conversion = successes / contacts (null at 0).
+ */
+export type ResultValues = { calls: number; successes: number; contacts: number; conversion: number | null };
+
+/** GET /api/metrics/results (transfers.view) */
+export type MetricsResultsResponse = MetricsRange & {
+  rows: (AgentRef & Bucket & ResultValues)[];
+  totals: (Bucket & ResultValues)[];
+};
+
+// ---------------------------------------------------------------------------
+// Task 05: one agent
+// ---------------------------------------------------------------------------
+
+/** A stretch of time in one status (and pause code), from live-floor snapshots. */
+export type StatusBand = {
+  status: string;
+  pauseCode: string | null;
+  campaignId: string | null;
+  start: string;
+  end: string;
+  seconds: number;
+};
+
+export type TimelineCall = {
+  recordingId: string;
+  startedAt: string;
+  durationSec: number | null;
+  status: string | null;
+  statusName: string | null;
+  outcome: OutcomeRef | null;
+};
+
+/** GET /api/agents/:user/timeline?day= (agents.view / agents.view_own) */
+export type AgentTimelineResponse = AgentRef & {
+  day: string;
+  bands: StatusBand[];
+  calls: TimelineCall[];
+};
+
+/** GET /api/live-floor/agents/:user (live_floor.view) */
+export type LiveAgentResponse = AgentRef & {
+  /** Same rules as LiveFloorResponse. */
+  asOf: string | null;
+  stale: boolean;
+  /** null: not logged in now. */
+  agent: LiveFloorAgent | null;
+  /** Today's bands so far. */
+  bands: StatusBand[];
+  /** Today's totals from the agent-stats sync (every 5 minutes); null before the first run. */
+  today: AgentTimes | null;
+};
+
+// ---------------------------------------------------------------------------
+// Task 05: lead history, alerts, callbacks
+// ---------------------------------------------------------------------------
+
+/**
+ * The lead (lead_all_info). Without calls.view_pii: phone shows its last 4 digits, names,
+ * address and email are null, leadId is null, and `piiMasked` is true. City and state stay.
+ */
+export type LeadInfo = {
+  leadId: string | null;
+  piiMasked: boolean;
+  listId: string | null;
+  status: string | null;
+  statusName: string | null;
+  phone: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  address1: string | null;
+  address2: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  email: string | null;
+  vendorLeadCode: string | null;
+  sourceId: string | null;
+  calledCount: number | null;
+  lastLocalCallTime: string | null;
+  entryDate: string | null;
+};
+
+/** One call to the lead's phone, from VICIdial's call log (phone_number_log). */
+export type LeadCall = {
+  callDate: string;
+  vicidialUser: string;
+  status: string | null;
+  statusName: string | null;
+  outcome: OutcomeRef | null;
+  lengthSec: number | null;
+  hangupReason: string | null;
+  listId: string | null;
+  /** Our recording of this call, when we have it (for the player). */
+  recordingId: string | null;
+};
+
+export type LeadCallback = {
+  callbackAt: string;
+  vicidialUser: string | null;
+  status: string | null;
+  /** null when masked. */
+  comments: string | null;
+};
+
+/**
+ * GET /api/leads/:leadId and GET /api/calls/:recordingId/lead (calls.view).
+ * The second one is for users without calls.view_pii, who never see a lead id.
+ * Only calls by agents in the user's team scope are listed.
+ */
+export type LeadResponse = {
+  /** null: not in our database yet (the worker fetches it with the next calls run). */
+  lead: LeadInfo | null;
+  timesDialed: number;
+  /** Newest first. */
+  calls: LeadCall[];
+  firstStatus: string | null;
+  latestStatus: string | null;
+  totalTalkSec: number;
+  latestCallTalkSec: number | null;
+  /** The newest callback; null when there is none. */
+  callback: LeadCallback | null;
+};
+
+export type LiveAlertKind = "pause" | "wait" | "dispo";
+
+export type LiveAlert = AgentRef & {
+  userGroup: string | null;
+  kind: LiveAlertKind;
+  status: string;
+  pauseCode: string | null;
+  secondsInStatus: number;
+  limitSec: number;
+};
+
+/** GET /api/alerts/live?team= (live_floor.view). Limits (seconds) from the alerts.* settings. */
+export type LiveAlertsResponse = {
+  asOf: string | null;
+  stale: boolean;
+  /** Longest over the limit first. */
+  alerts: LiveAlert[];
+  limits: Record<LiveAlertKind, number>;
+};
+
+export type CallbackState = "due_today" | "upcoming" | "missed";
+
+export type CallbackItem = {
+  /** null when masked (leadMasked true). */
+  leadId: string | null;
+  leadMasked: boolean;
+  /** Last 4 digits only without calls.view_pii. */
+  phone: string | null;
+  callbackAt: string;
+  vicidialUser: string | null;
+  fullName: string | null;
+  status: string | null;
+  /** null when masked. */
+  comments: string | null;
+  state: CallbackState;
+};
+
+/**
+ * GET /api/callbacks?agent=&team= (callbacks.view). Due today and missed are by Eastern day;
+ * missed = the time has passed and the lead is still CALLBK.
+ */
+export type CallbacksResponse = {
+  asOf: string;
+  dueToday: CallbackItem[];
+  upcoming: CallbackItem[];
+  missed: CallbackItem[];
+  perAgent: (AgentRef & { dueToday: number; upcoming: number; missed: number })[];
+};

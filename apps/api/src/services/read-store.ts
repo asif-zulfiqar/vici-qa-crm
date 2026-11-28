@@ -5,7 +5,7 @@
 // `users: string[] | null` limits a query to those VICIdial users; null = no limit. The caller
 // works it out from the user's scope and filters (services/scope.ts).
 import type { Prisma, PrismaClient } from "@vici/db";
-import type { SyncRunStatus } from "@vici/shared";
+import type { OutcomeCategoryOption, SyncRunStatus } from "@vici/shared";
 import type { OutcomeCondition, OutcomeMapping } from "../lib/resolve-outcome";
 
 export type AgentRecord = {
@@ -96,6 +96,8 @@ export interface ReadStore {
   /** Other calls to the same phone, newest first. */
   callsToPhone(phone: string, users: string[] | null, exceptRecordingId: string, take: number): Promise<CallRecord[]>;
   statusMappings(): Promise<OutcomeMapping[]>;
+  /** Every outcome category, active or not, by sortOrder then name. */
+  outcomeCategories(): Promise<OutcomeCategoryOption[]>;
   statusNames(): Promise<Map<string, string | null>>;
   lastRun(job: string): Promise<SyncRunRecord | null>;
   lastSuccess(job: string): Promise<SyncRunRecord | null>;
@@ -232,6 +234,13 @@ export function createPrismaReadStore(db: PrismaClient): ReadStore {
         },
       });
       return rows.map((row) => ({ status: row.status, campaignId: row.campaignId, category: row.outcomeCategory }));
+    },
+
+    outcomeCategories() {
+      return db.outcomeCategory.findMany({
+        select: { key: true, name: true, color: true, isSuccess: true, active: true },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      });
     },
 
     async statusNames() {
