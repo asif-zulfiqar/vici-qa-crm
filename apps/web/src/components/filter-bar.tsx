@@ -68,11 +68,27 @@ export function CommitInput({
   );
 }
 
-export function FilterBar({ fields, children }: { fields: readonly FilterField[]; children?: ReactNode }) {
-  const { filters, setFilters, today } = useFilters();
+export function FilterBar({
+  fields,
+  extraKeys = [],
+  children,
+}: {
+  fields: readonly FilterField[];
+  /** URL keys of the page's own filters in `children`: Reset clears them too. */
+  extraKeys?: readonly string[];
+  children?: ReactNode;
+}) {
+  const { filters, setFilters, setPageParams, params, today } = useFilters();
   const { allowed: agentListAllowed, agents, teams } = useAgents();
   const has = (field: FilterField) => fields.includes(field);
   const error = has("dates") ? rangeError(filters) : null;
+  const extraActive = extraKeys.some((key) => params.has(key));
+
+  function reset() {
+    // null removes a key: no dates = today, no period = per day (see parseFilters).
+    const globalKeys = Object.keys(resetPatch());
+    setPageParams(Object.fromEntries([...globalKeys, ...extraKeys].map((key) => [key, null])));
+  }
 
   return (
     <div className="mb-4 grid gap-2">
@@ -201,8 +217,8 @@ export function FilterBar({ fields, children }: { fields: readonly FilterField[]
 
         {children}
 
-        {isFiltered(filters, today) && (
-          <Button variant="ghost" onClick={() => setFilters(resetPatch())}>
+        {(isFiltered(filters, today) || extraActive) && (
+          <Button variant="ghost" onClick={reset}>
             <RotateCcw aria-hidden />
             Reset
           </Button>

@@ -1,6 +1,40 @@
 import { describe, expect, it } from "vitest";
 import type { SyncHealthResponse, SyncJobHealth, SyncRun } from "@vici/shared";
-import { describeSyncProblems, syncProblems } from "../src/lib/sync";
+import { describeSyncProblems, formatAgo, formatInterval, runDurationSec, syncProblems } from "../src/lib/sync";
+
+describe("formatInterval", () => {
+  it.each([
+    [30_000, "30 s"],
+    [5 * 60_000, "5 min"],
+    [6 * 3_600_000, "6 h"],
+    [86_400_000, "1 day"],
+    [2 * 86_400_000, "2 days"],
+  ])("%i ms -> %s", (ms, text) => {
+    expect(formatInterval(ms)).toBe(text);
+  });
+});
+
+describe("formatAgo", () => {
+  const now = Date.parse("2026-11-25T15:00:00Z");
+  it.each([
+    ["2026-11-25T15:00:02Z", "just now"],
+    ["2026-11-25T15:00:10Z", "just now"], // a PC clock a little behind
+    ["2026-11-25T14:59:15Z", "45 s ago"],
+    ["2026-11-25T14:48:00Z", "12 min ago"],
+    ["2026-11-25T12:00:00Z", "3 h ago"],
+    ["2026-11-24T14:00:00Z", "1 day ago"],
+    ["2026-11-22T15:00:00Z", "3 days ago"],
+  ])("%s -> %s", (iso, text) => {
+    expect(formatAgo(iso, now)).toBe(text);
+  });
+});
+
+describe("runDurationSec", () => {
+  it("is null while running", () => {
+    expect(runDurationSec({ startedAt: "2026-11-25T15:00:00Z", finishedAt: null })).toBeNull();
+    expect(runDurationSec({ startedAt: "2026-11-25T15:00:00Z", finishedAt: "2026-11-25T15:00:04.600Z" })).toBe(5);
+  });
+});
 
 const run = (status: SyncRun["status"]): SyncRun => ({
   id: 1,

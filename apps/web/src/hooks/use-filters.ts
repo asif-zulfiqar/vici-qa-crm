@@ -4,6 +4,7 @@ import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router";
 import { applyFilters, parseFilters, type Filters } from "@/lib/filters";
 import { easternDay } from "@/lib/time";
+import { patchParams, type ParamPatch } from "@/lib/url-params";
 
 export function useFilters() {
   const [params, setParams] = useSearchParams();
@@ -13,5 +14,11 @@ export function useFilters() {
     (patch: Partial<Filters>) => setParams((prev) => applyFilters(prev, patch), { replace: true }),
     [setParams],
   );
-  return { filters, setFilters, today };
+  /** Page-specific values (status, page, open call...). Resets `page` unless `keepPage`. */
+  const setPageParams = useCallback(
+    (patch: ParamPatch, options?: { keepPage?: boolean }) =>
+      setParams((prev) => patchParams(prev, patch, options), { replace: true }),
+    [setParams],
+  );
+  return { filters, setFilters, setPageParams, params, today };
 }

@@ -10,30 +10,21 @@ import {
   RequireSession,
   StartRedirect,
 } from "@/auth/guards";
-import { FilterBar } from "@/components/filter-bar";
 import { AppLayout } from "@/components/layout/app-layout";
 import { NAV_ITEMS, type PageId } from "@/lib/nav";
+import { AgentsPage } from "@/pages/agents/agents-page";
+import { CallsPage } from "@/pages/calls/calls-page";
+import { LiveFloorPage } from "@/pages/live-floor/live-floor-page";
 import { LoginPage } from "@/pages/login/login-page";
 import { NotFoundPage } from "@/pages/not-found/not-found-page";
 import { PlaceholderPage } from "@/pages/placeholder/placeholder-page";
+import { SyncHealthPage } from "@/pages/sync-health/sync-health-page";
 
 const PAGES: Record<PageId, ReactNode> = {
-  "live-floor": (
-    <PlaceholderPage title="Live floor" step={5}>
-      <FilterBar fields={["team"]} />
-    </PlaceholderPage>
-  ),
-  calls: (
-    <PlaceholderPage title="Calls" step={6}>
-      <FilterBar fields={["dates", "agent", "team", "campaign"]} />
-    </PlaceholderPage>
-  ),
-  agents: (
-    <PlaceholderPage title="Agents" step={7}>
-      <FilterBar fields={["dates", "period", "agent", "team"]} />
-    </PlaceholderPage>
-  ),
-  sync: <PlaceholderPage title="Sync health" step={8} />,
+  "live-floor": <LiveFloorPage />,
+  calls: <CallsPage />,
+  agents: <AgentsPage />,
+  sync: <SyncHealthPage />,
   "admin-users": <PlaceholderPage title="Users" step={9} />,
   "admin-statuses": <PlaceholderPage title="Statuses" step={10} />,
   "admin-settings": <PlaceholderPage title="Settings" step={11} />,
