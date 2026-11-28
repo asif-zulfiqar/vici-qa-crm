@@ -7,6 +7,7 @@ import {
   toVicidialDate,
   toVicidialTime,
   vicidialDayRange,
+  vicidialHour,
   vicidialTimeOnDay,
 } from "../src/time";
 
@@ -66,5 +67,17 @@ describe("Eastern days", () => {
 
   it("gives 02:00 Eastern on a day", () => {
     expect(vicidialTimeOnDay("2026-11-25", 2).toISOString()).toBe("2026-11-25T07:00:00.000Z");
+  });
+});
+
+describe("vicidialHour", () => {
+  it("gives the Eastern hour, also across DST", () => {
+    expect(vicidialHour(new Date("2026-11-25T15:30:00Z"))).toBe(10); // EST, UTC-5
+    expect(vicidialHour(new Date("2026-07-01T15:30:00Z"))).toBe(11); // EDT, UTC-4
+    expect(vicidialHour(new Date("2026-11-26T04:59:59Z"))).toBe(23);
+    expect(vicidialHour(new Date("2026-11-26T05:00:00Z"))).toBe(0);
+    // 1 Nov 2026: 01:00-01:59 happens twice (EDT, then EST).
+    expect(vicidialHour(new Date("2026-11-01T05:30:00Z"))).toBe(1);
+    expect(vicidialHour(new Date("2026-11-01T06:30:00Z"))).toBe(1);
   });
 });

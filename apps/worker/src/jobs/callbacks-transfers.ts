@@ -3,7 +3,7 @@
 // lead_status_search shows each lead's CURRENT status: a CALLBK lead that was called again
 // may now be GVM, and then it has no open callback to look up.
 import type { Lead } from "@vici/shared";
-import { toCallbackRows, toLeadStatusHitRows } from "../rows";
+import { LEAD_STATUS_SEARCH_LIMIT, toCallbackRows, toLeadStatusHitRows } from "../rows";
 import { describeError, type DayJob } from "./context";
 
 const CALLBACK = "CALLBK";
@@ -11,12 +11,16 @@ const TRANSFER = "XFER";
 
 export const syncCallbacksTransfers: DayJob = async (ctx, day) => {
   const problems: string[] = [];
+  const notes: string[] = [];
   let rows = 0;
   let stillCallback: Lead[] = [];
 
   for (const status of [CALLBACK, TRANSFER]) {
     try {
       const leads = await ctx.vici.leadStatusSearch(status, day);
+      // VICIdial stops at 2,000 rows without saying so: a full answer may be cut off.
+      if (leads.length >= LEAD_STATUS_SEARCH_LIMIT)
+        notes.push(`lead_status_search ${status}: ${leads.length.toLocaleString("en-US")} rows, the list may be cut off`);
       rows += await ctx.store.upsertLeadStatusHits(
         toLeadStatusHitRows(leads, status, day),
       );
@@ -46,5 +50,5 @@ export const syncCallbacksTransfers: DayJob = async (ctx, day) => {
     }
   }
 
-  return { rows, problems, notes: [] };
+  return { rows, problems, notes };
 };

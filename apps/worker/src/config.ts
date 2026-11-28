@@ -25,10 +25,17 @@ export const config = {
     /**
      * The log row of a call is the same agent's row for the same phone whose call_date is at
      * most this many seconds before / after the recording start (closest wins).
-     * Measured with `npm run outcomes:check` (Task 03c Step A) before changing them.
+     * Checked on 29 Nov with `npm run outcomes:check`: unmatched calls were still INCALL, so 0 / 60 stays.
+     * Measure again with that command before changing them.
      */
     matchBeforeSec: 0,
     matchAfterSec: 60,
+  },
+
+  /** Reading leads (lead_all_info) in the calls job. */
+  leads: {
+    /** At most this many lead_all_info requests per run (one per second); the rest waits for the next run. */
+    maxPerRun: 150,
   },
 
   retention: {

@@ -44,6 +44,13 @@ today 0 and 60) so the fix is a config change plus tests.
 **After the rule is changed:** a one-time data repair inside the migration of Step B gives
 calls without a status their tries back (same SQL as Task 03b).
 
+**Changed on 29 Nov (Step A result):** `outcomes:check` (default limit 100) found only 2 calls
+without a status, both with a same-agent log row at +11 s and +12 s whose status was still
+`INCALL` (not final, so the next run fills them). The 80 calls of 26 Nov were the empty
+`length_in_sec` bug fixed in Task 03b, not the match window. Decisions: the window stays
+0 / 60 s (now `outcomes.matchBeforeSec` / `matchAfterSec` in `config.ts`), and the Step B
+migration does NOT reset the tries.
+
 ## Step B: new data
 
 ### 1. Lead history (`lead_calls`, `leads`)
@@ -62,6 +69,16 @@ calls without a status their tries back (same SQL as Task 03b).
 - One request per second, as now. Order in the calls job: recordings → outcomes and
   phone logs → new leads.
 
+**Changed on 29 Nov (as built):**
+- Every log read is stored, so rows already in `lead_calls` are upserted again on each read
+  (no duplicates; the run's row count includes them).
+- `entry_date` is not in our build's `lead_all_info` answer: the column is filled only when a
+  build sends it (read from `raw`).
+- At most `config.leads.maxPerRun` (150) `lead_all_info` requests per run, leads of new calls
+  first; the rest is a note ("N lead(s) left for the next run"). A lead VICIdial does not know is
+  a note, not a problem. When the dialer cannot be reached, the lead step is skipped.
+- A matched log row without a list id no longer clears a list id the call already has.
+
 ### 2. Campaign and list on every call
 
 - `calls.campaign_id`: the campaign of the agent's live-floor snapshot closest to the call
@@ -78,6 +95,11 @@ calls without a status their tries back (same SQL as Task 03b).
   minus the previous stored hour's. A missed hour then simply merges into the next one.
 - The nightly re-sync does not touch hours.
 
+**Changed on 29 Nov (as built):** the hour is the Eastern hour of the moment the totals are
+read, and only when that moment is on the synced day (so a run just after midnight cannot
+write yesterday's totals into today's hour 0). On the November DST day hour 01 happens twice;
+both write hour 1 (the later values win).
+
 ### 4. VICIdial's own disposition counts (`dispo_report_counts`)
 
 - New read-only client method `callDispoReport(dateFrom, dateTo, campaignIds)` and a parser
@@ -90,6 +112,14 @@ calls without a status their tries back (same SQL as Task 03b).
 - If our dialer answers "NO FUNCTION SPECIFIED" (like `users_list`), stop and tell me; we
   then skip this part.
 
+**Changed on 29 Nov (checked in the VICIdial docs, NON-AGENT_API.txt updated 2026-11-02):**
+`campaigns` are joined with a DASH (`MAIN-OTHER`), not a pipe; `query_date` and `end_date` are
+`YYYY-MM-DD`; `status_breakdown=1` gives one column per status. The answer is CSV with a
+header line `CAMPAIGN,TOTAL CALLS,<status>,...`, one row per campaign and a `TOTAL` row; there is
+no JSON option. The API user needs user level 9 and "view reports". A campaign id with a dash
+cannot be sent, so the client refuses it. `dispo_report_counts` gets its own migration after
+the fixture is saved, so the first migration can be applied without it.
+
 ### 5. The 2,000-row limit
 
 `lead_status_search` returns at most 2,000 rows. When a reply has 2,000 rows, add a note to
@@ -100,6 +130,13 @@ the run: "lead_status_search CALLBK: 2,000 rows, the list may be cut off".
 One new migration `<timestamp>_final_scope_data`: the four tables above (natural keys as
 primary keys, indexes on the date columns, RLS enabled like every other table), plus the
 one-time `UPDATE` from Step A. Never edit an applied migration.
+
+**Changed on 29 Nov:** two migrations. `20261129120000_final_scope_data` has `lead_calls`,
+`leads` and `agent_hour_stats` (SQL from `prisma migrate diff`, plus RLS); the
+`dispo_report_counts` migration follows once `call_dispo_report` is verified on our dialer.
+
+**Changed on 29 Nov:** no `UPDATE` (see the Step A result above): the migration only adds the
+four tables.
 
 ## Tests
 

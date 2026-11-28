@@ -129,8 +129,10 @@ describe("calls", () => {
     expect(tables.calls.size).toBe(3);
     expect(tables.calls.get("7485")!.status).toBe("N");
     expect(tables.calls.get("7556")!.outcomeAttempts).toBe(2);
-    // Second run: no recording changed, only the two tries are written.
-    expect(second.rows).toBe(2);
+    // Second run: no recording changed and no new lead. Written: the two tries, and the 5 rows
+    // of the phone log that was read again (lead_calls upsert; no duplicates, see below).
+    expect(second.rows).toBe(7);
+    expect(tables.leadCalls.size).toBe(5);
   });
 
   it("stops trying after 5 lookups", async () => {

@@ -277,6 +277,85 @@ model Callback {
   @@map("callbacks")
 }
 
+/// Every phone_number_log row the calls job has read: the call history of a phone (lead
+/// history). Personal data (the phone): only the api reads it, and it masks by permission.
+model LeadCall {
+  /// As VICIdial wrote it in phone_number_log.
+  phone        String
+  callDate     DateTime @map("call_date") @db.Timestamptz(3)
+  vicidialUser String   @map("vicidial_user")
+  /// The disposition of THIS call.
+  callStatus   String?  @map("call_status")
+  /// null when VICIdial left length_in_sec empty.
+  lengthSec    Int?     @map("length_sec")
+  /// AGENT or CALLER (who hung up).
+  hangupReason String?  @map("hangup_reason")
+  listId       String?  @map("list_id")
+  /// The lead's status when the log was read (not this call's).
+  leadStatus   String?  @map("lead_status")
+  raw          Json
+  syncedAt     DateTime @updatedAt @map("synced_at") @db.Timestamptz(3)
+
+  @@id([phone, callDate, vicidialUser])
+  @@index([callDate])
+  @@map("lead_calls")
+}
+
+/// lead_all_info, read once per lead (and again when a new call for it arrives).
+/// Personal data (names, address, phone, email): only the api reads it, and it masks by
+/// permission. Never log these fields.
+model Lead {
+  leadId            String    @id @map("lead_id")
+  listId            String?   @map("list_id")
+  /// The lead's status when it was read.
+  status            String?
+  phone             String?
+  vendorLeadCode    String?   @map("vendor_lead_code")
+  sourceId          String?   @map("source_id")
+  firstName         String?   @map("first_name")
+  lastName          String?   @map("last_name")
+  address1          String?
+  address2          String?
+  city              String?
+  state             String?
+  postalCode        String?   @map("postal_code")
+  email             String?
+  calledCount       Int?      @map("called_count")
+  /// VICIdial's last_local_call_time (server time, Eastern), stored in UTC.
+  lastLocalCallTime DateTime? @map("last_local_call_time") @db.Timestamptz(3)
+  /// entry_date, when VICIdial sends it (our build's lead_all_info does not).
+  entryDate         DateTime? @map("entry_date") @db.Timestamptz(3)
+  raw               Json
+  syncedAt          DateTime  @updatedAt @map("synced_at") @db.Timestamptz(3)
+
+  @@index([phone])
+  @@map("leads")
+}
+
+/// The CUMULATIVE day totals of an agent as read by the last agent-stats run in each Eastern
+/// hour. The api turns them into per-hour values (this hour minus the previous stored hour).
+model AgentHourStat {
+  vicidialUser String   @map("vicidial_user")
+  statDate     DateTime @map("stat_date") @db.Date
+  /// Eastern hour 0-23.
+  hour         Int
+  calls        Int
+  talkSec      Int      @map("talk_sec")
+  pauseSec     Int      @map("pause_sec")
+  waitSec      Int      @map("wait_sec")
+  dispoSec     Int      @map("dispo_sec")
+  deadSec      Int      @map("dead_sec")
+  /// pause + wait + talk + dispo + dead, as in agent_daily_stats.
+  loggedInSec  Int      @map("logged_in_sec")
+  /// When these totals were read.
+  takenAt      DateTime @map("taken_at") @db.Timestamptz(3)
+  syncedAt     DateTime @updatedAt @map("synced_at") @db.Timestamptz(3)
+
+  @@id([vicidialUser, statDate, hour])
+  @@index([statDate])
+  @@map("agent_hour_stats")
+}
+
 // ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------

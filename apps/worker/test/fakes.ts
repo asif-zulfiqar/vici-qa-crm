@@ -4,6 +4,7 @@
 import {
   parseAgentStatsExport,
   parseCampaignsList,
+  parseLeadAllInfo,
   parseLeadStatusSearch,
   parseLoggedInAgents,
   parsePhoneNumberLog,
@@ -18,6 +19,9 @@ import {
   type AgentRow,
   type CallbackRow,
   type CallOutcome,
+  type HourStatRow,
+  type LeadCallRow,
+  type LeadRow,
   type CallRow,
   type CampaignRow,
   type DailyStatRow,
@@ -28,6 +32,7 @@ import type { RunResult, SyncStore } from "../src/store";
 import { fixture } from "./helpers";
 
 export type StoredCall = CallRow & {
+  campaignId: string | null;
   status: string | null;
   listId: string | null;
   callLengthSec: number | null;
@@ -57,6 +62,11 @@ export function createFakeStore(now: () => Date = () => new Date()) {
     callbacks: new Map<string, CallbackRow>(),
     campaigns: new Map<string, CampaignRow>(),
     runs: [] as StoredRun[],
+    /** key "phone callDateISO user" */
+    leadCalls: new Map<string, LeadCallRow>(),
+    leads: new Map<string, LeadRow>(),
+    /** key "user YYYY-MM-DD hour" */
+    hourStats: new Map<string, HourStatRow>(),
   };
 
   const store: SyncStore = {
@@ -106,6 +116,7 @@ export function createFakeStore(now: () => Date = () => new Date()) {
         if (!old) {
           tables.calls.set(row.recordingId, {
             ...row,
+            campaignId: null,
             status: null,
             listId: null,
             callLengthSec: null,
@@ -159,15 +170,74 @@ export function createFakeStore(now: () => Date = () => new Date()) {
         .slice(0, limit);
       return { calls, withoutPhone: open.filter((c) => c.phone === null).length };
     },
-    async saveCallOutcome(recordingId, outcome: CallOutcome, checkedAt) {
+    async saveCallOutcome(recordingId, { listId, ...outcome }: CallOutcome, checkedAt) {
       const call = tables.calls.get(recordingId);
       if (!call || call.status !== null) return false;
       tables.calls.set(recordingId, {
         ...call,
         ...outcome,
+        // Like the real store: a null listId keeps the one the call has.
+        listId: listId ?? call.listId,
         outcomeCheckedAt: checkedAt,
       });
       return true;
+    },
+    async newRecordingIds(recordingIds) {
+      return [...new Set(recordingIds)].filter((id) => !tables.calls.has(id));
+    },
+    async upsertLeadCalls(rows) {
+      for (const row of rows)
+        tables.leadCalls.set(`${row.phone} ${row.callDate.toISOString()} ${row.vicidialUser}`, row);
+      return rows.length;
+    },
+    async missingLeadIds(leadIds) {
+      return [...new Set(leadIds)].filter((id) => !tables.leads.has(id));
+    },
+    async upsertLeads(rows) {
+      for (const row of rows) tables.leads.set(row.leadId, row);
+      return rows.length;
+    },
+    async upsertHourStats(rows) {
+      for (const row of rows)
+        tables.hourStats.set(`${row.vicidialUser} ${row.statDate.toISOString().slice(0, 10)} ${row.hour}`, row);
+      return rows.length;
+    },
+    async callsWithoutCampaign(day) {
+      const { start, end } = vicidialDayRange(day);
+      return [...tables.calls.values()]
+        .filter((c) => c.campaignId === null && c.startedAt >= start && c.startedAt < end)
+        .map((c) => ({ recordingId: c.recordingId, vicidialUser: c.vicidialUser, startedAt: c.startedAt }));
+    },
+    async campaignReadings(users, from, to) {
+      return [...tables.snapshots.values()].flatMap((s) =>
+        users.includes(s.vicidialUser) && s.takenAt >= from && s.takenAt <= to && s.campaignId !== null
+          ? [{ vicidialUser: s.vicidialUser, takenAt: s.takenAt, campaignId: s.campaignId }]
+          : [],
+      );
+    },
+    async setCallCampaigns(updates) {
+      let changed = 0;
+      for (const { recordingId, campaignId } of updates) {
+        const call = tables.calls.get(recordingId);
+        if (call && call.campaignId === null) {
+          tables.calls.set(recordingId, { ...call, campaignId });
+          changed++;
+        }
+      }
+      return changed;
+    },
+    async fillListIdsFromLeads(day) {
+      const { start, end } = vicidialDayRange(day);
+      let changed = 0;
+      for (const call of tables.calls.values()) {
+        if (call.listId !== null || call.leadId === null || call.startedAt < start || call.startedAt >= end) continue;
+        const listId = tables.leads.get(call.leadId)?.listId ?? null;
+        if (listId !== null) {
+          tables.calls.set(call.recordingId, { ...call, listId });
+          changed++;
+        }
+      }
+      return changed;
     },
     async markOutcomeMissing(recordingId, checkedAt) {
       const call = tables.calls.get(recordingId);
@@ -287,6 +357,11 @@ export function createFakeVici(overrides: Partial<WorkerVici> = {}) {
     async phoneNumberLog() {
       calls.push("phone_number_log");
       return parsePhoneNumberLog(fixture("phone_number_log.json"));
+    },
+    async leadAllInfo(leadId) {
+      calls.push(`lead_all_info ${leadId}`);
+      // The fixture lead (masked), answered for any lead id. Tests override this for "not found".
+      return parseLeadAllInfo(fixture("lead_all_info.json")).map((lead) => ({ ...lead, leadId }));
     },
     async leadStatusSearch(status) {
       calls.push(`lead_status_search ${status}`);

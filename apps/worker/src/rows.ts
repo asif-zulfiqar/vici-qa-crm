@@ -1,12 +1,15 @@
 // Pure functions that turn parsed VICIdial data into database rows.
 // No database, no network: easy to test with the fixtures.
-import type {
-  AgentStats,
-  Campaign,
-  Lead,
-  LeadCallback,
-  LoggedInAgent,
-  Recording,
+import {
+  fromVicidialTime,
+  isZeroVicidialTime,
+  type AgentStats,
+  type Campaign,
+  type Lead,
+  type LeadCallback,
+  type LoggedInAgent,
+  type PhoneLogRow,
+  type Recording,
 } from "@vici/shared";
 
 export type AgentRow = {
@@ -290,3 +293,149 @@ export function toCampaignRows(campaigns: readonly Campaign[]): CampaignRow[] {
     raw: c.raw,
   }));
 }
+
+// ---------------------------------------------------------------------------
+// Final scope data (Task 03c Step B)
+// ---------------------------------------------------------------------------
+
+/** One phone_number_log row, as stored in lead_calls (natural key: phone, call date, user). */
+export type LeadCallRow = {
+  phone: string;
+  callDate: Date;
+  vicidialUser: string;
+  callStatus: string | null;
+  lengthSec: number | null;
+  hangupReason: string | null;
+  listId: string | null;
+  leadStatus: string | null;
+  raw: Record<string, unknown>;
+};
+
+export function toLeadCallRows(rows: readonly PhoneLogRow[]): LeadCallRow[] {
+  return uniqueBy(rows, (r) => `${r.phoneNumber} ${r.callDate.toISOString()} ${r.user}`).map((r) => ({
+    phone: r.phoneNumber,
+    callDate: r.callDate,
+    vicidialUser: r.user,
+    callStatus: r.callStatus,
+    lengthSec: r.lengthSec,
+    hangupReason: r.hangupReason,
+    listId: r.listId,
+    leadStatus: r.leadStatus,
+    raw: r.raw,
+  }));
+}
+
+/** One lead_all_info answer, as stored in leads. */
+export type LeadRow = {
+  leadId: string;
+  listId: string | null;
+  status: string | null;
+  phone: string | null;
+  vendorLeadCode: string | null;
+  sourceId: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  address1: string | null;
+  address2: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  email: string | null;
+  calledCount: number | null;
+  lastLocalCallTime: Date | null;
+  entryDate: Date | null;
+  raw: Record<string, unknown>;
+};
+
+/** entry_date is not in our build's lead_all_info; read it from raw when a build sends it. */
+function entryDateOf(raw: Record<string, unknown>): Date | null {
+  const value = raw.entry_date;
+  if (typeof value !== "string" || value.trim() === "" || isZeroVicidialTime(value)) return null;
+  try {
+    return fromVicidialTime(value.trim());
+  } catch {
+    return null;
+  }
+}
+
+export function toLeadRow(lead: Lead): LeadRow {
+  return {
+    leadId: lead.leadId,
+    listId: lead.listId.trim() === "" ? null : lead.listId,
+    status: lead.status,
+    phone: lead.phoneNumber.trim() === "" ? null : lead.phoneNumber,
+    vendorLeadCode: lead.vendorLeadCode,
+    sourceId: lead.sourceId,
+    firstName: lead.firstName,
+    lastName: lead.lastName,
+    address1: lead.address1,
+    address2: lead.address2,
+    city: lead.city,
+    state: lead.state,
+    postalCode: lead.postalCode,
+    email: lead.email,
+    calledCount: lead.calledCount,
+    lastLocalCallTime: lead.lastCallAt,
+    entryDate: entryDateOf(lead.raw),
+    raw: lead.raw,
+  };
+}
+
+/** The cumulative day totals of one agent in one Eastern hour (agent_hour_stats). */
+export type HourStatRow = {
+  vicidialUser: string;
+  statDate: Date;
+  hour: number;
+  calls: number;
+  talkSec: number;
+  pauseSec: number;
+  waitSec: number;
+  dispoSec: number;
+  deadSec: number;
+  loggedInSec: number;
+  takenAt: Date;
+};
+
+export function toHourStatRows(stats: readonly AgentStats[], day: string, hour: number, takenAt: Date): HourStatRow[] {
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw new Error(`hour must be 0-23, got ${hour}`);
+  return toDailyStatRows(stats, day).map((row) => ({
+    vicidialUser: row.vicidialUser,
+    statDate: row.statDate,
+    hour,
+    calls: row.calls,
+    talkSec: row.talkSec,
+    pauseSec: row.pauseSec,
+    waitSec: row.waitSec,
+    dispoSec: row.dispoSec,
+    deadSec: row.deadSec,
+    loggedInSec: row.loggedInSec,
+    takenAt,
+  }));
+}
+
+/** A live-floor reading with a campaign, for campaignNearCall. */
+export type CampaignReading = { vicidialUser: string; takenAt: Date; campaignId: string };
+
+export const CAMPAIGN_MAX_GAP_MS = 2 * 60_000;
+
+/**
+ * The campaign of the agent's live-floor reading closest to the call start, at most 2 minutes
+ * away (before or after; on a tie, the earlier reading). null when there is none.
+ */
+export function campaignNearCall(
+  call: { vicidialUser: string; startedAt: Date },
+  readings: readonly CampaignReading[],
+  maxGapMs: number = CAMPAIGN_MAX_GAP_MS,
+): string | null {
+  let best: { reading: CampaignReading; gap: number } | null = null;
+  for (const reading of readings) {
+    if (reading.vicidialUser !== call.vicidialUser) continue;
+    const gap = Math.abs(reading.takenAt.getTime() - call.startedAt.getTime());
+    if (gap > maxGapMs) continue;
+    if (!best || gap < best.gap || (gap === best.gap && reading.takenAt < best.reading.takenAt)) best = { reading, gap };
+  }
+  return best?.reading.campaignId ?? null;
+}
+
+/** lead_status_search answers at most this many rows; a full answer may be cut off. */
+export const LEAD_STATUS_SEARCH_LIMIT = 2000;

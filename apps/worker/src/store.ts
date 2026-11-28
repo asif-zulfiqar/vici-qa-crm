@@ -11,6 +11,10 @@ import {
   dayToDbDate,
   type AgentRow,
   type CallbackRow,
+  type CampaignReading,
+  type HourStatRow,
+  type LeadCallRow,
+  type LeadRow,
   type CallOutcome,
   type CallRow,
   type CampaignRow,
@@ -38,6 +42,8 @@ export interface SyncStore {
   agentsActiveOn(day: string): Promise<string[]>;
   /** Inserts new calls and updates only calls whose recording data changed. Never touches status. */
   saveCalls(rows: CallRow[]): Promise<number>;
+  /** The ids of these recordings that are not in calls yet (call it before saveCalls). */
+  newRecordingIds(recordingIds: string[]): Promise<string[]>;
   /** Calls with no status, a phone, fewer than `maxAttempts` tries, started before `startedBefore`. */
   findCallsWithoutStatus(rules: {
     maxAttempts: number;
@@ -49,7 +55,10 @@ export interface SyncStore {
    * `withoutPhone`: how many such calls have no phone (they can never be matched).
    */
   unmatchedCalls(args: { startedBefore: Date; limit: number }): Promise<{ calls: UnmatchedCall[]; withoutPhone: number }>;
-  /** Fills the outcome of a call that still has no status. Returns false if it already had one. */
+  /**
+   * Fills the outcome of a call that still has no status. Returns false if it already had one.
+   * A null listId keeps the list id the call has (it may come from its lead).
+   */
   saveCallOutcome(
     recordingId: string,
     outcome: CallOutcome,
@@ -62,6 +71,22 @@ export interface SyncStore {
   upsertLeadStatusHits(rows: LeadStatusHitRow[]): Promise<number>;
   upsertCallbacks(rows: CallbackRow[]): Promise<number>;
   upsertCampaigns(rows: CampaignRow[]): Promise<number>;
+
+  /** lead_calls: every phone_number_log row read (upsert on phone, call date, user). */
+  upsertLeadCalls(rows: LeadCallRow[]): Promise<number>;
+  /** The lead ids of the list that are not in leads yet. */
+  missingLeadIds(leadIds: string[]): Promise<string[]>;
+  upsertLeads(rows: LeadRow[]): Promise<number>;
+  /** agent_hour_stats (upsert on agent, day, hour: a later run in the same hour wins). */
+  upsertHourStats(rows: HourStatRow[]): Promise<number>;
+  /** Calls of the Eastern day that have no campaign yet. */
+  callsWithoutCampaign(day: string): Promise<{ recordingId: string; vicidialUser: string; startedAt: Date }[]>;
+  /** Live-floor readings with a campaign of these agents, from <= takenAt <= to. */
+  campaignReadings(users: string[], from: Date, to: Date): Promise<CampaignReading[]>;
+  /** Sets the campaign of calls that still have none. Returns calls changed. */
+  setCallCampaigns(updates: { recordingId: string; campaignId: string }[]): Promise<number>;
+  /** Calls of the day without a list id get their lead's list id. Returns calls changed. */
+  fillListIdsFromLeads(day: string): Promise<number>;
   deleteSnapshotsBefore(before: Date): Promise<number>;
   deleteSyncRunsBefore(before: Date): Promise<number>;
 
@@ -230,10 +255,21 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
       return { calls, withoutPhone };
     },
 
-    async saveCallOutcome(recordingId, outcome, checkedAt) {
+    async newRecordingIds(recordingIds) {
+      if (recordingIds.length === 0) return [];
+      const known = await prisma.call.findMany({
+        where: { recordingId: { in: recordingIds } },
+        select: { recordingId: true },
+      });
+      const knownIds = new Set(known.map((c) => c.recordingId));
+      return [...new Set(recordingIds)].filter((id) => !knownIds.has(id));
+    },
+
+    async saveCallOutcome(recordingId, { listId, ...outcome }, checkedAt) {
       const { count } = await prisma.call.updateMany({
         where: { recordingId, status: null },
-        data: { ...outcome, outcomeCheckedAt: checkedAt },
+        // No listId key = leave the column as it is.
+        data: { ...outcome, ...(listId !== null ? { listId } : {}), outcomeCheckedAt: checkedAt },
       });
       return count > 0;
     },
@@ -310,6 +346,120 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
         }),
       );
       return rows.length;
+    },
+
+    async upsertLeadCalls(rows) {
+      if (rows.length === 0) return 0;
+      await prisma.$transaction(
+        rows.map(({ raw, ...row }) => {
+          const data = { ...row, raw: json(raw) };
+          return prisma.leadCall.upsert({
+            where: {
+              phone_callDate_vicidialUser: { phone: row.phone, callDate: row.callDate, vicidialUser: row.vicidialUser },
+            },
+            create: data,
+            update: data,
+          });
+        }),
+      );
+      return rows.length;
+    },
+
+    async missingLeadIds(leadIds) {
+      const unique = [...new Set(leadIds)];
+      if (unique.length === 0) return [];
+      const known = await prisma.lead.findMany({ where: { leadId: { in: unique } }, select: { leadId: true } });
+      const knownIds = new Set(known.map((l) => l.leadId));
+      return unique.filter((id) => !knownIds.has(id));
+    },
+
+    async upsertLeads(rows) {
+      if (rows.length === 0) return 0;
+      await prisma.$transaction(
+        rows.map(({ raw, ...row }) => {
+          const data = { ...row, raw: json(raw) };
+          return prisma.lead.upsert({ where: { leadId: row.leadId }, create: data, update: data });
+        }),
+      );
+      return rows.length;
+    },
+
+    async upsertHourStats(rows) {
+      if (rows.length === 0) return 0;
+      await prisma.$transaction(
+        rows.map((row) =>
+          prisma.agentHourStat.upsert({
+            where: {
+              vicidialUser_statDate_hour: { vicidialUser: row.vicidialUser, statDate: row.statDate, hour: row.hour },
+            },
+            create: row,
+            update: row,
+          }),
+        ),
+      );
+      return rows.length;
+    },
+
+    async callsWithoutCampaign(day) {
+      const { start, end } = vicidialDayRange(day);
+      return prisma.call.findMany({
+        where: { campaignId: null, startedAt: { gte: start, lt: end } },
+        select: { recordingId: true, vicidialUser: true, startedAt: true },
+      });
+    },
+
+    async campaignReadings(users, from, to) {
+      if (users.length === 0) return [];
+      const rows = await prisma.agentStatusSnapshot.findMany({
+        where: { vicidialUser: { in: users }, takenAt: { gte: from, lte: to }, campaignId: { not: null } },
+        select: { vicidialUser: true, takenAt: true, campaignId: true },
+      });
+      return rows.flatMap((r) => (r.campaignId === null ? [] : [{ ...r, campaignId: r.campaignId }]));
+    },
+
+    async setCallCampaigns(updates) {
+      if (updates.length === 0) return 0;
+      // One update per campaign (a handful), each only for calls that still have none.
+      const byCampaign = new Map<string, string[]>();
+      for (const { recordingId, campaignId } of updates)
+        byCampaign.set(campaignId, [...(byCampaign.get(campaignId) ?? []), recordingId]);
+      let changed = 0;
+      for (const [campaignId, recordingIds] of byCampaign) {
+        changed += (
+          await prisma.call.updateMany({
+            where: { recordingId: { in: recordingIds }, campaignId: null },
+            data: { campaignId },
+          })
+        ).count;
+      }
+      return changed;
+    },
+
+    async fillListIdsFromLeads(day) {
+      const { start, end } = vicidialDayRange(day);
+      const calls = await prisma.call.findMany({
+        where: { listId: null, leadId: { not: null }, startedAt: { gte: start, lt: end } },
+        select: { recordingId: true, leadId: true },
+      });
+      const leadIds = [...new Set(calls.flatMap((c) => (c.leadId === null ? [] : [c.leadId])))];
+      if (leadIds.length === 0) return 0;
+      const leads = await prisma.lead.findMany({
+        where: { leadId: { in: leadIds }, listId: { not: null } },
+        select: { leadId: true, listId: true },
+      });
+      const listOf = new Map(leads.map((l) => [l.leadId, l.listId]));
+      const byList = new Map<string, string[]>();
+      for (const call of calls) {
+        const listId = call.leadId === null ? undefined : listOf.get(call.leadId);
+        if (listId) byList.set(listId, [...(byList.get(listId) ?? []), call.recordingId]);
+      }
+      let changed = 0;
+      for (const [listId, recordingIds] of byList) {
+        changed += (
+          await prisma.call.updateMany({ where: { recordingId: { in: recordingIds }, listId: null }, data: { listId } })
+        ).count;
+      }
+      return changed;
     },
 
     async deleteSnapshotsBefore(before) {

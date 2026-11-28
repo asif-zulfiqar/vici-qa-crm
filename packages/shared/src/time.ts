@@ -71,3 +71,11 @@ export function vicidialDayCount(from: string, to: string): number {
   if (!start.isValid || !end.isValid) throw new Error(`Invalid VICIdial day: "${from}" or "${to}"`);
   return Math.round(end.diff(start, "days").days) + 1;
 }
+
+/**
+ * The Eastern hour (0-23) of a moment. On the November DST day the hour 01 happens twice;
+ * both give 1.
+ */
+export function vicidialHour(date: Date): number {
+  return DateTime.fromJSDate(date, { zone: VICIDIAL_TZ }).hour;
+}

@@ -35,6 +35,7 @@ const stored = (call: UnmatchedCall, change: Partial<StoredCall> = {}): StoredCa
   phone: call.phone,
   leadId: "70001",
   recordingUrl: `https://203.0.113.10/RECORDINGS/MP3/x_${call.phone}-all.mp3`,
+  campaignId: null,
   status: null,
   listId: null,
   callLengthSec: null,

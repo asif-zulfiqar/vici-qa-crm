@@ -10,6 +10,7 @@ export type WorkerVici = Pick<
   | "agentStatsExport"
   | "recordingLookup"
   | "phoneNumberLog"
+  | "leadAllInfo"
   | "leadStatusSearch"
   | "leadCallbackInfo"
   | "campaignsList"
