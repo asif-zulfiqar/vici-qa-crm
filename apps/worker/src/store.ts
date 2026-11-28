@@ -18,6 +18,7 @@ import {
   type LeadStatusHitRow,
   type PendingCall,
   type SnapshotRow,
+  type UnmatchedCall,
 } from "./rows";
 
 export type RunResult = {
@@ -42,6 +43,12 @@ export interface SyncStore {
     maxAttempts: number;
     startedBefore: Date;
   }): Promise<PendingCall[]>;
+  /**
+   * Read only, for `outcomes:check`: calls with no status started before `startedBefore`, with
+   * ANY number of tries (also the ones the sync gave up on), newest first, at most `limit`.
+   * `withoutPhone`: how many such calls have no phone (they can never be matched).
+   */
+  unmatchedCalls(args: { startedBefore: Date; limit: number }): Promise<{ calls: UnmatchedCall[]; withoutPhone: number }>;
   /** Fills the outcome of a call that still has no status. Returns false if it already had one. */
   saveCallOutcome(
     recordingId: string,
@@ -199,6 +206,28 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
         orderBy: { startedAt: "asc" },
         take: 2000,
       });
+    },
+
+    async unmatchedCalls({ startedBefore, limit }) {
+      const [rows, withoutPhone] = await Promise.all([
+        prisma.call.findMany({
+          where: { status: null, phone: { not: null }, startedAt: { lte: startedBefore } },
+          select: {
+            recordingId: true,
+            vicidialUser: true,
+            phone: true,
+            startedAt: true,
+            durationSec: true,
+            outcomeAttempts: true,
+          },
+          orderBy: [{ startedAt: "desc" }, { recordingId: "desc" }],
+          take: limit,
+        }),
+        prisma.call.count({ where: { status: null, phone: null, startedAt: { lte: startedBefore } } }),
+      ]);
+      // `phone: { not: null }` above: every row has a phone.
+      const calls = rows.flatMap((row) => (row.phone === null ? [] : [{ ...row, phone: row.phone }]));
+      return { calls, withoutPhone };
     },
 
     async saveCallOutcome(recordingId, outcome, checkedAt) {

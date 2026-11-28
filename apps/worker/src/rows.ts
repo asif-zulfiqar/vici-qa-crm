@@ -62,6 +62,17 @@ export type PendingCall = {
   outcomeAttempts: number;
 };
 
+/** A call without a status, as `outcomes:check` reads it (read only). */
+export type UnmatchedCall = {
+  recordingId: string;
+  vicidialUser: string;
+  phone: string;
+  startedAt: Date;
+  /** Recording length. */
+  durationSec: number | null;
+  outcomeAttempts: number;
+};
+
 export type CallOutcome = {
   status: string;
   listId: string | null;

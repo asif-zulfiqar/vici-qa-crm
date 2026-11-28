@@ -21,8 +21,11 @@ export { createVicidialClient, type VicidialClient, type VicidialClientOptions }
 export { VicidialError, classifyReason, redactSecrets, type VicidialErrorKind } from "./vicidial/errors";
 export type { VicidialLogger } from "./vicidial/transport";
 export {
+  DEFAULT_MATCH_WINDOW,
   matchCallLog,
+  samePhone,
   type CallLogMatch,
+  type MatchWindow,
   type LogRowForMatch,
   type RecordingForMatch,
 } from "./vicidial/match-call-log";

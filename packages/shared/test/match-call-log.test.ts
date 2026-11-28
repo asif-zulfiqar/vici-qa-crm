@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchCallLog, type LogRowForMatch } from "../src/vicidial/match-call-log";
+import { DEFAULT_MATCH_WINDOW, matchCallLog, type LogRowForMatch } from "../src/vicidial/match-call-log";
 import { parsePhoneNumberLog } from "../src/vicidial/parsers/phone-number-log";
 import { parseRecordingLookup } from "../src/vicidial/parsers/recording-lookup";
 import { fromVicidialTime } from "../src/time";
@@ -67,5 +67,32 @@ describe("matchCallLog", () => {
 
   it("returns null when the recording has no phone", () => {
     expect(matchCallLog({ ...recording, phone: null }, [row("2026-11-19 10:27:44")])).toBeNull();
+  });
+
+  it("the default window is 0 to 60 s after the start", () => {
+    expect(DEFAULT_MATCH_WINDOW).toEqual({ beforeSec: 0, afterSec: 60 });
+  });
+
+  it("with a window before the start, finds an earlier row and gives a negative delay", () => {
+    const window = { beforeSec: 10, afterSec: 60 };
+    expect(matchCallLog(recording, [row("2026-11-19 10:27:32")], window)?.delaySec).toBe(-4);
+    expect(matchCallLog(recording, [row("2026-11-19 10:27:26")], window)?.delaySec).toBe(-10);
+    expect(matchCallLog(recording, [row("2026-11-19 10:27:25")], window)).toBeNull();
+    expect(matchCallLog(recording, [row("2026-11-19 10:28:36")], window)?.delaySec).toBe(60);
+    expect(matchCallLog(recording, [row("2026-11-19 10:28:37")], window)).toBeNull();
+  });
+
+  it("takes the closest row by absolute time; on a tie, the later one", () => {
+    const window = { beforeSec: 30, afterSec: 60 };
+    const rows = [row("2026-11-19 10:27:30", { callStatus: "A" }), row("2026-11-19 10:27:45", { callStatus: "NI" })];
+    expect(matchCallLog(recording, rows, window)).toMatchObject({ callStatus: "A", delaySec: -6 });
+    const tie = [row("2026-11-19 10:27:31", { callStatus: "A" }), row("2026-11-19 10:27:41", { callStatus: "NI" })];
+    expect(matchCallLog(recording, tie, window)).toMatchObject({ callStatus: "NI", delaySec: 5 });
+    expect(matchCallLog(recording, [...tie].reverse(), window)).toMatchObject({ callStatus: "NI", delaySec: 5 });
+  });
+
+  it("a wider window after the start still keeps rows before the start out", () => {
+    expect(matchCallLog(recording, [row("2026-11-19 10:27:35")], { beforeSec: 0, afterSec: 120 })).toBeNull();
+    expect(matchCallLog(recording, [row("2026-11-19 10:29:36")], { beforeSec: 0, afterSec: 120 })?.delaySec).toBe(120);
   });
 });

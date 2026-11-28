@@ -7,6 +7,7 @@
     "dev": "tsx watch --env-file=../../.env src/index.ts",
     "start": "tsx --env-file=../../.env src/index.ts",
     "sync:once": "tsx --env-file=../../.env src/sync-once.ts",
+    "outcomes:check": "tsx --env-file=../../.env src/outcomes-check-cli.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

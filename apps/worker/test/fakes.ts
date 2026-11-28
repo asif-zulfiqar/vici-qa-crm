@@ -138,6 +138,27 @@ export function createFakeStore(now: () => Date = () => new Date()) {
           outcomeAttempts: c.outcomeAttempts,
         }));
     },
+    async unmatchedCalls({ startedBefore, limit }) {
+      const open = [...tables.calls.values()].filter((c) => c.status === null && c.startedAt <= startedBefore);
+      const calls = open
+        .flatMap((c) =>
+          c.phone === null
+            ? []
+            : [
+                {
+                  recordingId: c.recordingId,
+                  vicidialUser: c.vicidialUser,
+                  phone: c.phone,
+                  startedAt: c.startedAt,
+                  durationSec: c.durationSec,
+                  outcomeAttempts: c.outcomeAttempts,
+                },
+              ],
+        )
+        .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime() || b.recordingId.localeCompare(a.recordingId))
+        .slice(0, limit);
+      return { calls, withoutPhone: open.filter((c) => c.phone === null).length };
+    },
     async saveCallOutcome(recordingId, outcome: CallOutcome, checkedAt) {
       const call = tables.calls.get(recordingId);
       if (!call || call.status !== null) return false;

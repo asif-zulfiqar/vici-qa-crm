@@ -22,6 +22,13 @@ export const config = {
     minAgeMs: 2 * MINUTE,
     /** Give up on a call after this many lookups without a match. */
     maxAttempts: 5,
+    /**
+     * The log row of a call is the same agent's row for the same phone whose call_date is at
+     * most this many seconds before / after the recording start (closest wins).
+     * Measured with `npm run outcomes:check` (Task 03c Step A) before changing them.
+     */
+    matchBeforeSec: 0,
+    matchAfterSec: 60,
   },
 
   retention: {

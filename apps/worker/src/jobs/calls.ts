@@ -92,6 +92,7 @@ export async function fillOutcomes(
         : matchCallLog(
             { user: call.vicidialUser, startedAt: call.startedAt, phone },
             log,
+            { beforeSec: rules.matchBeforeSec, afterSec: rules.matchAfterSec },
           );
     if (match && isFinalStatus(match.callStatus)) {
       const saved = await ctx.store.saveCallOutcome(
