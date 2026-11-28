@@ -2,14 +2,18 @@
 // - fakeVerifier: a "token" is the text `test:<userId>:<email>`; anything else is invalid.
 // - createFakeDb: the profiles, roles and overrides tables in memory, behind the same
 //   `profile.findUnique` / `profile.upsert` calls the real access code makes, so the real
-//   getAccess / ensureProfile logic runs in tests.
+//   getAccess / ensureProfile logic runs in tests. It also holds the admin tables (categories,
+//   statuses, mappings, settings, audit log) used by test/fake-admin-store.ts, so an admin's
+//   change is seen by the very next request, as in the real app.
 import { pino } from "pino";
-import type { PermissionsDb } from "@vici/db";
+import { PERMISSIONS, type PermissionsDb } from "@vici/db";
 import { createApp, type AppDeps } from "../src/app";
 import { InvalidToken, type TokenVerifier } from "../src/auth/token";
 import type { AudioDeps } from "../src/routes/audio";
 import { createAccessService } from "../src/services/access";
+import type { AdminStore, AuditEntry, SettingRecord } from "../src/services/admin-store";
 import type { RecordingFetch, StoredRecording } from "../src/services/recordings";
+import { createFakeAdminStore } from "./fake-admin-store";
 import { createFakeStore, emptyData, type FakeData } from "./fake-store";
 
 export const silentLogger = pino({ level: "silent" });
@@ -31,6 +35,8 @@ export const ids = {
   manager: "00000000-0000-4000-8000-000000000005",
   lead: "00000000-0000-4000-8000-000000000006",
   leadNoTeam: "00000000-0000-4000-8000-000000000007",
+  /** Not in testApp by default: admin tests add a second admin when they need one. */
+  admin2: "00000000-0000-4000-8000-000000000008",
 };
 
 /** Fixed "now" of the data tests: 25 Nov 2026, 15:30 UTC (10:30 Eastern). */
@@ -44,12 +50,33 @@ type ProfileRow = {
   vicidialUser: string | null;
   team: string | null;
   active: boolean;
+  createdAt: Date;
 };
+
+export type FakeCategory = {
+  id: number;
+  key: string;
+  name: string;
+  color: string | null;
+  isSuccess: boolean;
+  sortOrder: number;
+  active: boolean;
+};
+
+export type FakeMapping = { id: number; status: string; campaignId: string; outcomeCategoryId: number };
+
+const CREATED_AT = new Date("2026-11-20T12:00:00Z");
 
 export function createFakeDb() {
   const tables = {
     roles: new Map<string, { name: string; permissions: Set<string> }>([
-      ["admin", { name: "Admin", permissions: new Set(["users.manage", "calls.view", "sync.view"]) }],
+      [
+        "admin",
+        {
+          name: "Admin",
+          permissions: new Set(["users.manage", "outcomes.manage", "settings.manage", "calls.view", "sync.view"]),
+        },
+      ],
       ["agent", { name: "Agent", permissions: new Set(["agents.view_own"]) }],
       ["pending", { name: "Waiting for approval", permissions: new Set() }],
       [
@@ -75,7 +102,20 @@ export function createFakeDb() {
     profiles: new Map<string, ProfileRow>(),
     /** userId -> permissionKey -> granted */
     overrides: new Map<string, Map<string, boolean>>(),
+    /** "userId permissionKey" -> when and by whom an override was set. */
+    overrideMeta: new Map<string, { createdAt: Date; createdBy: string | null }>(),
     upserts: 0,
+    // Admin tables.
+    permissions: new Map<string, string>(Object.entries(PERMISSIONS)),
+    categories: [] as FakeCategory[],
+    statuses: new Map<string, { name: string | null; firstSeenAt: Date }>(),
+    mappings: [] as FakeMapping[],
+    campaigns: new Set<string>(),
+    /** status -> number of calls */
+    callCounts: new Map<string, number>(),
+    settings: new Map<string, SettingRecord>(),
+    audit: [] as AuditEntry[],
+    nextId: 1,
   };
 
   const addProfile = (row: Partial<ProfileRow> & { id: string; roleKey: string }) => {
@@ -85,6 +125,7 @@ export function createFakeDb() {
       vicidialUser: null,
       team: null,
       active: true,
+      createdAt: CREATED_AT,
       ...row,
     });
   };
@@ -182,9 +223,14 @@ export function fakeAudio(
 /**
  * The app with fake login, a fake database and the standard test users: admin (no team),
  * agent 1004, an inactive admin, a manager (every team, full phones), a team lead of team
- * "alpha" and a team lead without a team. `data` fills the fake data tables.
+ * "alpha" and a team lead without a team. `data` fills the fake data tables. `wrapAdmin` can
+ * change the fake admin store (for example to make one write fail).
  */
-export function testApp(overrides: Partial<AppDeps> = {}, data: FakeData = emptyData()) {
+export function testApp(
+  overrides: Partial<AppDeps> = {},
+  data: FakeData = emptyData(),
+  { wrapAdmin = (store: AdminStore) => store }: { wrapAdmin?: (store: AdminStore) => AdminStore } = {},
+) {
   const fake = createFakeDb();
   fake.addProfile({ id: ids.admin, roleKey: "admin", fullName: "Test Admin" });
   fake.addProfile({ id: ids.agent, roleKey: "agent", vicidialUser: "1004" });
@@ -197,6 +243,7 @@ export function testApp(overrides: Partial<AppDeps> = {}, data: FakeData = empty
     access: createAccessService(fake.db),
     store: createFakeStore(data),
     audio: fakeAudio().deps,
+    admin: wrapAdmin(createFakeAdminStore(fake.tables)),
     logger: silentLogger,
     now: () => NOW,
     ...overrides,

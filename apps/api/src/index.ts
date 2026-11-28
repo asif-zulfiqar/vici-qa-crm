@@ -8,6 +8,7 @@ import { createApp } from "./app";
 import { createTokenVerifier } from "./auth/token";
 import { loadEnv, type ApiEnv } from "./env";
 import { createAccessService } from "./services/access";
+import { createPrismaAdminStore } from "./services/admin-store";
 import { createPrismaReadStore } from "./services/read-store";
 import { createPrismaRecordingStore, fetchRecording } from "./services/recordings";
 
@@ -32,6 +33,7 @@ const { app } = createApp({
     hosts: { allowed: env.RECORDING_HOSTS, map: env.RECORDING_HOST_MAP },
     fetch: fetchRecording,
   },
+  admin: createPrismaAdminStore(prisma),
   logger,
 });
 

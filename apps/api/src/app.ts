@@ -18,6 +18,9 @@ import { requestLogger } from "./http/request-log";
 import { createProtectedRoutes, type RouteInfo } from "./http/route";
 import { loadAccess } from "./middleware/load-access";
 import { requireAuth } from "./middleware/require-auth";
+import { adminOutcomeRoutes } from "./routes/admin-outcomes";
+import { adminSettingRoutes } from "./routes/admin-settings";
+import { adminUserRoutes } from "./routes/admin-users";
 import { agentRoutes } from "./routes/agents";
 import { audioLinkRoutes, audioStreamHandler, type AudioDeps } from "./routes/audio";
 import { callRoutes } from "./routes/calls";
@@ -25,6 +28,7 @@ import { liveFloorRoutes } from "./routes/live-floor";
 import { meRoutes } from "./routes/me";
 import { syncRoutes } from "./routes/sync";
 import type { AccessService } from "./services/access";
+import type { AdminStore } from "./services/admin-store";
 import type { ReadStore } from "./services/read-store";
 
 export type AppDeps = {
@@ -34,6 +38,8 @@ export type AppDeps = {
   store: ReadStore;
   /** Recording links and the recording server. */
   audio: AudioDeps;
+  /** Database reads and writes of the admin routes. */
+  admin: AdminStore;
   logger: Logger;
   /** The clock (tests pass a fixed time). */
   now?: () => Date;
@@ -77,6 +83,9 @@ export function createApp(deps: AppDeps): { app: express.Express; routes: RouteI
   callRoutes(r, data);
   audioLinkRoutes(r, data, deps.audio);
   syncRoutes(r, data);
+  adminUserRoutes(r, deps.admin);
+  adminOutcomeRoutes(r, deps.admin);
+  adminSettingRoutes(r, deps.admin);
 
   app.use("/api", requireAuth(deps.verifyToken), loadAccess(deps.access), router);
   app.use("/api", notFoundHandler);

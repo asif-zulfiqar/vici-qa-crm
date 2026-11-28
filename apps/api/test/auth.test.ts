@@ -54,7 +54,7 @@ describe("GET /api/me", () => {
       vicidialUser: null,
       team: null,
       active: true,
-      permissions: ["calls.view", "sync.view", "users.manage"],
+      permissions: ["calls.view", "outcomes.manage", "settings.manage", "sync.view", "users.manage"],
     });
   });
 
@@ -100,7 +100,7 @@ describe("GET /api/me", () => {
     const token = tokenFor(ids.admin);
     tables.overrides.set(ids.admin, new Map([["calls.view", false]]));
     const res = await call("/api/me", { token });
-    expect((await res.json()).permissions).toEqual(["sync.view", "users.manage"]);
+    expect((await res.json()).permissions).toEqual(["outcomes.manage", "settings.manage", "sync.view", "users.manage"]);
   });
 });
 

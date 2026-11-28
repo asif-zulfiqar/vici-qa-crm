@@ -8,6 +8,7 @@ import { floorSummary, isStale, liveFloorAsOf, secondsInStatus, type StatusReadi
 import { maskPhone, presentContact } from "../src/lib/mask";
 import { addDayRange, checkDayRange, dayRangeFields } from "../src/lib/query";
 import { createOutcomeResolver, outcomeConditions, resolveOutcome, type OutcomeMapping } from "../src/lib/resolve-outcome";
+import { lockoutProblem } from "../src/lib/lockout";
 import { isLate } from "../src/lib/sync-lateness";
 
 const at = (time: string) => new Date(`2026-11-25T${time}Z`);
@@ -204,5 +205,36 @@ describe("totalsPerAgent", () => {
       { vicidialUser: "1001", days: 1, calls: 1, loggedInSec: 100, talkSec: 10, pauseSec: 20, waitSec: 30, dispoSec: 20, deadSec: 20 },
       { vicidialUser: "1004", days: 2, calls: 7, loggedInSec: 200, talkSec: 20, pauseSec: 40, waitSec: 60, dispoSec: 40, deadSec: 40 },
     ]);
+  });
+});
+
+describe("lockoutProblem", () => {
+  const manager = { active: true, canManage: true };
+  const plain = { active: true, canManage: false };
+  const inactive = { active: false, canManage: false };
+  const check = (actorId: string, targetId: string, before: typeof manager, after: typeof manager, managersAfter = 1) =>
+    lockoutProblem({ actorId, targetId, before, after, managersAfter });
+
+  it("1. nobody deactivates their own account", () => {
+    expect(check("a", "a", manager, inactive)).toBe("you cannot deactivate your own account");
+  });
+
+  it("2. nobody takes users.manage away from themselves", () => {
+    expect(check("a", "a", manager, plain)).toBe("you cannot take users.manage away from yourself");
+  });
+
+  it("3. at least one active user keeps users.manage", () => {
+    expect(check("a", "b", manager, plain, 0)).toBe(
+      "this would leave no active user who can manage users; give users.manage to someone else first",
+    );
+    expect(check("a", "b", manager, inactive, 0)).not.toBeNull();
+  });
+
+  it("allows everything else", () => {
+    expect(check("a", "a", manager, manager)).toBeNull(); // own name, team, ...
+    expect(check("a", "b", manager, plain, 1)).toBeNull(); // another admin, while one is left
+    expect(check("a", "b", manager, inactive, 1)).toBeNull();
+    expect(check("a", "b", plain, manager, 2)).toBeNull();
+    expect(check("a", "b", inactive, plain, 1)).toBeNull(); // re-activate a user
   });
 });

@@ -2,6 +2,18 @@ export const APP_NAME = "vici-qa-crm";
 
 export * from "./time";
 export { syncJobIntervalsMs, SYNC_JOB_NAMES, type SyncJobName } from "./sync-jobs";
+export {
+  isSettingKey,
+  parseSetting,
+  SETTING_KEYS,
+  SETTINGS,
+  settingValue,
+  shiftForTeam,
+  shiftSchema,
+  type SettingKey,
+  type SettingValues,
+  type Shift,
+} from "./settings";
 // Response types of every api route (types only), shared with the web app.
 export type * from "./api-types";
 

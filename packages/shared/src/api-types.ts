@@ -7,6 +7,7 @@
 // - Days are US Eastern calendar days "YYYY-MM-DD".
 // - Durations are whole seconds.
 // - Phone and lead id come masked when the user lacks `calls.view_pii` (never unmask them).
+import type { SettingKey, SettingValues } from "./settings";
 import type { SyncJobName } from "./sync-jobs";
 
 // ---------------------------------------------------------------------------
@@ -211,3 +212,117 @@ export type SyncHealthResponse = { asOf: string; jobs: SyncJobHealth[] };
 
 /** GET /api/sync/runs?job=&status=&page=&pageSize= (newest first) */
 export type SyncRunsResponse = Paged<SyncRun>;
+
+// ---------------------------------------------------------------------------
+// Admin: users and permissions (R21). Every write answers with the changed object, and a 409
+// `conflict` (with a message to show) when it would lock the last admin out.
+// ---------------------------------------------------------------------------
+
+/** A per-user change to one feature: granted true = given, false = taken away. */
+export type AdminOverride = { permissionKey: string; granted: boolean; createdAt: string; createdBy: string | null };
+
+export type AdminUser = {
+  id: string;
+  email: string;
+  fullName: string | null;
+  role: { key: string; name: string };
+  vicidialUser: string | null;
+  team: string | null;
+  active: boolean;
+  createdAt: string;
+  overrides: AdminOverride[];
+  /** Effective permissions (role + grants - removals; none when inactive), sorted. */
+  permissions: string[];
+};
+
+/**
+ * GET /api/admin/users (by email).
+ * PATCH /api/admin/users/:id and PUT / DELETE /api/admin/users/:id/overrides/:permissionKey
+ * answer with the changed user: one AdminUser.
+ */
+export type AdminUsersResponse = { items: AdminUser[] };
+
+export type AdminRole = {
+  key: string;
+  name: string;
+  description: string | null;
+  /** Made by the seed. */
+  isSystem: boolean;
+  permissions: string[];
+  userCount: number;
+};
+
+/** GET /api/admin/roles (by name) */
+export type AdminRolesResponse = { items: AdminRole[] };
+
+/** GET /api/admin/permissions (by key) */
+export type AdminPermissionsResponse = { items: { key: string; description: string }[] };
+
+// ---------------------------------------------------------------------------
+// Admin: outcome categories and status mapping (R16)
+// ---------------------------------------------------------------------------
+
+export type AdminOutcomeCategory = {
+  id: number;
+  /** Never changes after creation. */
+  key: string;
+  name: string;
+  /** "#RRGGBB" */
+  color: string | null;
+  isSuccess: boolean;
+  sortOrder: number;
+  /** Categories are deactivated, never deleted. */
+  active: boolean;
+  mappingCount: number;
+};
+
+/**
+ * GET /api/admin/outcome-categories (by sortOrder, then name).
+ * POST answers 201 with one AdminOutcomeCategory; PATCH answers with one.
+ */
+export type AdminOutcomeCategoriesResponse = { items: AdminOutcomeCategory[] };
+
+/** status -> category; campaignId "*" = every campaign without its own mapping. */
+export type AdminStatusMapping = {
+  id: number;
+  status: string;
+  campaignId: string;
+  category: { id: number; key: string; name: string };
+};
+
+export type AdminStatus = {
+  status: string;
+  name: string | null;
+  firstSeenAt: string;
+  /** Calls in our database with this status. */
+  callCount: number;
+  mappings: AdminStatusMapping[];
+};
+
+/**
+ * GET /api/admin/statuses (by status). PATCH /api/admin/statuses/:status answers with one
+ * AdminStatus. PUT /api/admin/status-mappings answers with one AdminStatusMapping;
+ * DELETE /api/admin/status-mappings/:id answers 204.
+ */
+export type AdminStatusesResponse = { items: AdminStatus[] };
+
+// ---------------------------------------------------------------------------
+// Admin: settings (R22). The keys, types and defaults are in @vici/shared settings.ts.
+// ---------------------------------------------------------------------------
+
+export type AdminSetting = {
+  [K in SettingKey]: {
+    key: K;
+    description: string;
+    value: SettingValues[K];
+    defaultValue: SettingValues[K];
+    /** Nothing stored yet (value = defaultValue). */
+    isDefault: boolean;
+    updatedAt: string | null;
+    /** Profile id of the admin who changed it last. */
+    updatedBy: string | null;
+  };
+}[SettingKey];
+
+/** GET /api/admin/settings (every registry key). PUT /api/admin/settings/:key answers with one AdminSetting. */
+export type AdminSettingsResponse = { items: AdminSetting[] };
