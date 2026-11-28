@@ -98,6 +98,13 @@ helmet → json body (100 kb limit) → pino-http (request id) → rate limit
   `r.get("/calls", "calls.view", handler)`. It accepts a list when any one permission is
   enough (`["agents.view", "agents.view_own"]`).
 
+**Changed on 26 Nov (Step 1):** the real order is helmet → pino-http (request id) → rate limit
+(`/api`) → JSON body, so a request refused for its body still gets a request id and a log
+line. Two more error codes: `payload_too_large` (413, body over 100 kb) and
+`too_many_requests` (429, rate limit). **Changed on 28 Nov:** one more, `bad_gateway` (502,
+audio stream only). The list of codes lives in `@vici/shared` (`ApiErrorCode` in
+`api-types.ts`), so the dashboard reads the same list.
+
 ## "Own" permissions
 
 - `agents.view` → all agents. `agents.view_own` → only rows where `vicidial_user` equals the
@@ -132,6 +139,14 @@ max 200); the response has `items`, `page`, `pageSize`, `total`.
   dialer is unreachable). The dashboard will show a warning instead of old data as if live.
 - Query param `team` (user group) filters the list and the summary.
 
+**Changed on 27 Nov:** how `asOf` works. When nobody is logged in the worker writes no
+snapshots, so the newest snapshot alone cannot tell "empty floor" from "worker down". Rule: if
+the last successful live-floor run started more than 5 s after the newest snapshot, the floor
+is empty (`agents: []`) and `asOf` is that run's time; otherwise `asOf` is the newest
+snapshot. `asOf: null` = no data at all. `secondsInStatus` looks back at most 8 hours and
+stops at a gap of more than 2 minutes between readings (worker stopped or agent logged out).
+`summary` also has `other` (DISPO, DEAD, ...), so its parts add up to `loggedIn`.
+
 ### Agent stats (R1, R4)
 
 | Method and path | Permission | Returns |
@@ -152,6 +167,12 @@ Filters: `from`, `to`, `agent`, `team`.
 
 Call list filters: `from`, `to`, `agent`, `status` (VICIdial code), `outcome` (category key),
 `minLengthSec`, `hasStatus` (`yes`/`no`). Sort: newest first.
+
+**Changed on 27 Nov:** two more filters, `team` and `campaign`, and every call has
+`statusName` (from `vicidial_statuses`) next to `status`. A call outside the user's team
+scope answers 404, the same as a call that does not exist, and the "other calls to the same
+phone" only include calls in the user's scope. An unknown `outcome` key gives an empty list,
+not an error.
 
 Every call in a response has its **outcome category** next to the raw status:
 `status_mappings` for (status, campaign) wins over (status, `*`); no mapping → `null`.
@@ -183,6 +204,26 @@ Streaming rules:
 - Write an `audit_log` row `call.listen` (who, which recording) when a link is created, not on
   every range request.
 
+**Changed on 28 Nov (Step 3), what was built beyond the rules above:**
+- The team scope is checked too: making a link for a call outside the user's team → 404; on
+  the stream, a user who has left that team (or lost `calls.listen`, or was deactivated) → 403.
+  Permission and scope are read on every stream request, never taken from the token.
+- Only one byte range is passed on (`bytes=100-`, `bytes=100-200`, `bytes=-500`). Anything
+  else is dropped and the whole file is sent with 200, because a multi-range answer is not plain
+  audio. A 206 without a valid `Content-Range`, a 416 and any redirect from the recording
+  server → 502.
+- The 30 s timeout runs until the recording server's answer arrives (its headers); after that
+  a long file may take as long as it needs. `HEAD` gets the headers only.
+- `Content-Type` is always `audio/mpeg`, whatever the recording server says. Without a
+  `Range` the request sends `Accept-Encoding: identity` (with a `Range`, fetch adds it
+  itself), so `Content-Length` stays true.
+- Logs: `recording not streamed` with the recording id and a `reason` (`host_not_allowed`,
+  `timeout`, `fetch_failed` + error code, `upstream_status`, `upstream_not_found`,
+  `stream_broke`), never the URL or the token.
+- Files: `auth/audio-link.ts` (token), `lib/recording-fetch.ts` (allowed URL, Range rules),
+  `services/recordings.ts` (stored URL, audit row, the real fetch), `routes/audio.ts`.
+  The response type is `AudioLinkResponse`.
+
 ### Sync health (R23)
 
 | Method and path | Permission | Returns |
@@ -212,6 +253,18 @@ Lock-out protection (409 `conflict` with a clear message):
 
 Changes work on the user's very next request, because permissions are read on every request.
 
+**Changed on 28 Nov (Step 4), what was built beyond the rules above:**
+- Admin writes run one at a time (a Postgres advisory lock, `pg_advisory_xact_lock`, inside
+  the write transaction). Inside it the admin's own `users.manage` is checked again: an admin
+  who lost it a moment ago (another admin's change) gets 403. So two admins demoting each other
+  at the same moment cannot both win.
+- The third rule (the last user with `users.manage`) cannot be broken by one admin alone,
+  because the first two rules stop it first. It is still checked, as a safety net for later
+  features (`lib/lockout.ts`, tested on its own).
+- A change that changes nothing writes nothing and no audit row.
+- Unknown role → 400 (`body.roleKey`); unknown permission key → 404. Every write answers with
+  the changed user (`AdminUser`); the override `DELETE` too (200, not 204).
+
 ### Admin: outcomes and status mapping (R16)
 
 | Method and path | Permission |
@@ -227,6 +280,13 @@ Changes work on the user's very next request, because permissions are read on ev
 - A category key cannot change after creation (other data refers to it). Categories are
   deactivated, never deleted.
 - `PUT` on a mapping is an upsert on (status, campaignId): running it twice gives one row.
+
+**Changed on 28 Nov (Step 4):**
+- A category that status mappings still use cannot be deactivated (409 with the number of
+  mappings): map those statuses to another category first.
+- A mapping needs a known status, `"*"` or a known campaign (from `campaigns`), and an
+  active category; otherwise 400 with the field path. `DELETE` of a mapping answers 204.
+- `PATCH` with `key` gives 400 "cannot change after the category is created".
 
 ### Admin: settings (R22)
 
@@ -252,6 +312,13 @@ keys Task 05 needs:
 
 `GET` returns every registry key with its current value (or the default) and description.
 
+**Changed on 28 Nov (Step 4):** each item is `{ key, description, value, defaultValue,
+isDefault, updatedAt, updatedBy }` (`AdminSetting`). A stored value that no longer fits its
+schema is shown as the default, with a warning in the api log. The registry is
+`packages/shared/src/settings.ts` with `parseSetting`, `settingValue` (stored value or
+default, for Task 05) and `shiftForTeam`. No JSON schema in the response: the dashboard can
+import the registry from `@vici/shared`.
+
 ## Code layout
 
 ```
@@ -276,6 +343,18 @@ apps/api/src/
 fetch function, clock). Tests pass fakes; `index.ts` passes the real ones. This is the same
 idea as the worker's store: the route code does not know whether the database is real.
 
+**Changed on 27–28 Nov:** the layout as built.
+- `lib/`: `agent-scope.ts` (all / team / self / none), `agent-totals.ts`, `live-floor.ts`
+  (seconds in status, summary, stale, `asOf`), `lockout.ts`, `mask.ts`, `query.ts` (day
+  range, paging, recording id), `recording-fetch.ts`, `resolve-outcome.ts`,
+  `sync-lateness.ts`.
+- `services/`: `access.ts`, `read-store.ts` (every read of the data routes), `scope.ts`,
+  `recordings.ts`, `admin-store.ts` (every admin read and write).
+- `createApp` gets `store` (a `ReadStore`), `audio` (recording store, secret, hosts, fetch)
+  and `admin` (an `AdminStore`) instead of the Prisma client, so tests pass in-memory fakes.
+- The response type of every route is in `packages/shared/src/api-types.ts` (types only,
+  exported from the package index), so the dashboard and the api use the same field names.
+
 ## Environment
 
 Add to the root `.env.example` (placeholders only):
@@ -289,6 +368,10 @@ RECORDING_HOSTS=              # host(s) of the recording server, comma-separated
 
 README: how to make `AUDIO_LINK_SECRET`:
 `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+
+**Changed on 28 Nov:** also `RECORDING_HOST_MAP` (see "Changes after the final scope"). The
+api does not start without `AUDIO_LINK_SECRET` (exactly 64 hex characters) and
+`RECORDING_HOSTS`; the error names the variable, never its value.
 
 ## Trying it by hand
 
@@ -304,6 +387,9 @@ Test users are made in Supabase → Authentication → Users → Add user (auto-
 
 - Every `/api` route except health returns 401 without a token and with a bad token. Build
   this test from the registered routes, so a new route is covered automatically.
+  **Changed on 28 Nov:** `GET /api/audio/:token` is the second route outside the login. It
+  answers 403 (not 401) for a changed, expired or made-up token, and has its own tests
+  (`apps/api/test/audio.test.ts`).
 - 403 without the permission, 200 with it.
 - A revoked permission (override `granted: false`) gives 403 on the next request.
 - New user: first request creates a `pending` profile; a second parallel request does not make

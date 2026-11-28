@@ -221,7 +221,8 @@ model Call {
   phone        String?
   startedAt    DateTime @map("started_at") @db.Timestamptz(3)
   durationSec  Int?     @map("duration_sec")
-  /// Server only: never send this to the browser. Recordings stream through /api/recordings/:id.
+  /// Server only: never send this to the browser (the file name holds the phone number).
+  /// Recordings stream through /api/audio/:token (see docs/tasks/04-api.md).
   recordingUrl String   @map("recording_url")
   campaignId   String?  @map("campaign_id")
   listId       String?  @map("list_id")

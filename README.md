@@ -49,7 +49,7 @@ VICIdial.
 | --- | --- |
 | Frontend | React, Vite, TypeScript, Tailwind CSS, shadcn/ui, React Router, TanStack Query, Recharts |
 | Backend | Node.js, Express, TypeScript, zod, pino, helmet |
-| Background jobs | pg-boss (queue and schedules in Postgres) |
+| Background jobs | Own in-process scheduler for the VICIdial sync; pg-boss (queue in Postgres) for the QA jobs later |
 | Database | Supabase Postgres with Prisma |
 | Auth | Supabase Auth (email and password, invite only) |
 | AI | Deepgram (speech to text), OpenAI (QA scoring) |
@@ -156,14 +156,17 @@ values live in `apps/web/.env`. Never commit either file.
 
 | Variable | Used by | Description |
 | --- | --- | --- |
-| `VICIDIAL_BASE_URL` | api, worker | VICIdial base URL, e.g. `https://<host>/vicidial` |
-| `VICIDIAL_API_USER` / `VICIDIAL_API_PASS` | api, worker | VICIdial API user (reporting rights only) |
-| `VICIDIAL_SOURCE` | api, worker | Label sent with every API call |
+| `VICIDIAL_BASE_URL` | worker | VICIdial base URL, e.g. `https://<host>/vicidial` |
+| `VICIDIAL_API_USER` / `VICIDIAL_API_PASS` | worker | VICIdial API user (reporting rights only). Only the worker calls VICIdial |
+| `VICIDIAL_SOURCE` | worker | Label sent with every API call |
 | `DATABASE_URL` | api, worker | Supabase transaction pooler connection (port 6543) |
 | `DIRECT_URL` | Prisma CLI | Supabase direct connection for migrations (port 5432) |
 | `SUPABASE_URL` | api | Supabase project URL; the api checks login tokens with the project's public keys (`/auth/v1/.well-known/jwks.json`) |
 | `SUPABASE_SECRET_KEY` | (not used yet) | Supabase secret key (server only). The api does not load it: each part gets only the secrets it uses |
 | `SUPABASE_PUBLISHABLE_KEY` | `dev:token` | Supabase publishable key, for the development login helper |
+| `AUDIO_LINK_SECRET` | api | 64 hex characters that sign the 5-minute audio links (see [Recordings](#recordings)) |
+| `RECORDING_HOSTS` | api | Host name(s) of the recording server, comma-separated; the api fetches recordings only from these |
+| `RECORDING_HOST_MAP` | api | Optional `<ip>=<name>` pairs: the raw IP in VICIdial's recording URLs is replaced by the name on the server's certificate |
 | `DEEPGRAM_API_KEY` | worker | Speech to text |
 | `OPENAI_API_KEY` | worker | QA scoring |
 | `PORT` | api | API port, default 4000 |
@@ -194,6 +197,52 @@ dialer.
 A new user who logs in gets the role `pending` (no access) until an admin gives them a role. The
 first admin is made with `admin:promote` in a terminal, never over HTTP. The token printed by
 `dev:token` is a login: never paste it anywhere.
+
+## Users and permissions
+
+- Every feature is a permission (`calls.view`, `calls.listen`, `users.manage`, ...). A role
+  gives a set of them; an admin can grant or remove any single permission for one user
+  (an override). The api reads them from the database on every request, so a change works on
+  the user's next click, without logging in again.
+- `calls.view_pii`: without it, phone numbers show only their last 4 digits and lead ids are
+  hidden. `data.all_teams`: without it, a user sees only the agents of their own team (the
+  profile's team = the VICIdial user group). A user without a team and without this
+  permission sees no agent data at all. (An agent with only `agents.view_own` sees their own
+  stats, by the profile's VICIdial user.)
+- After pulling new code, run `npm run db:seed` once: it adds new permissions to their default
+  roles, and never puts back a permission an admin removed.
+- Admin routes (`/api/admin/...`): users and overrides (`users.manage`), outcome categories,
+  status names and status mappings (`outcomes.manage`), settings (`settings.manage`). Every
+  change writes an `audit_log` row in the same transaction. Nobody can deactivate themselves
+  or take `users.manage` away from themselves, and the last user who can manage users cannot
+  lose it: the api answers 409 with a message instead.
+
+## Recordings
+
+The browser's `<audio>` element cannot send our login header, so playing a recording takes two
+steps:
+
+1. `POST /api/calls/:recordingId/audio-link` (needs `calls.listen`) returns
+   `{ url: "/api/audio/<token>", expiresAt }` and writes an `audit_log` row `call.listen`.
+2. `<audio src="/api/audio/<token>">` plays it. The token is signed with `AUDIO_LINK_SECRET`,
+   works for 5 minutes and only for that user. On every request the api checks the token,
+   checks that the user still has `calls.listen` and may see that agent's calls, then streams
+   the file from the recording server (with `Range`, so the user can jump in the recording).
+
+Make the secret once and put it in the root `.env`:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+The browser never sees the recording URL (it holds the customer's phone number). TLS
+certificate checks stay on; if the recording server's certificate does not match, the stream
+answers 502 and the api log shows the reason.
+
+## When something does not work
+
+See [`docs/DEBUGGING.md`](docs/DEBUGGING.md): from what you see (a status code, an empty page,
+a failed sync) to the place to look and the file that owns it.
 
 ## VICIdial integration
 

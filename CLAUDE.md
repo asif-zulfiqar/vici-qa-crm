@@ -50,5 +50,8 @@ packages/db      @vici/db      Prisma schema, migrations and the shared Prisma c
 - Validate every external input (VICIdial responses, request bodies, webhook params) with zod.
 - Roles are checked on the server for every api route. The browser never receives VICIdial
   URLs or credentials; recordings stream through `/api/recordings/:id`.
+  Changed on 28 Nov: the recording route is `GET /api/audio/:token`. The token is a signed
+  5-minute link from `POST /api/calls/:recordingId/audio-link` (`calls.listen`), because an
+  `<audio>` element cannot send the Authorization header. See docs/tasks/04-api.md.
 - VICIdial has no rate limit or caching: about 1 request per second at most, and no polling
   faster than every 30 seconds.
