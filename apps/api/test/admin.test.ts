@@ -516,6 +516,19 @@ describe("admin: settings", () => {
         updatedAt: null,
         updatedBy: null,
       },
+      ...[
+        ["alerts.pause_max_minutes", 15],
+        ["alerts.wait_max_minutes", 10],
+        ["alerts.dispo_max_minutes", 2],
+      ].map(([key, value]) => ({
+        key,
+        description: expect.any(String),
+        value,
+        defaultValue: value,
+        isDefault: true,
+        updatedAt: null,
+        updatedBy: null,
+      })),
     ]);
   });
 

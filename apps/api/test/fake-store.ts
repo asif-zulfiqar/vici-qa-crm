@@ -4,9 +4,15 @@ import type { OutcomeCategoryOption } from "@vici/shared";
 import type { OutcomeCondition, OutcomeMapping } from "../src/lib/resolve-outcome";
 import type {
   AgentRecord,
+  CallbackRecord,
   CallFilter,
   CallRecord,
   DailyStatRecord,
+  DispoCountRecord,
+  HourStatRecord,
+  LeadCallRecord,
+  LeadRecord,
+  LeadState,
   ReadStore,
   SnapshotRecord,
   SyncRunRecord,
@@ -22,6 +28,14 @@ export type FakeData = {
   categories: (OutcomeCategoryOption & { sortOrder: number })[];
   statusNames: Map<string, string | null>;
   syncRuns: SyncRunRecord[];
+  hourStats: HourStatRecord[];
+  leads: LeadRecord[];
+  leadCalls: LeadCallRecord[];
+  callbacks: CallbackRecord[];
+  /** Current lead status and phone, as leadStates() answers it. */
+  leadStates: Map<string, LeadState>;
+  settings: Map<string, unknown>;
+  dispoCounts: DispoCountRecord[];
 };
 
 export const emptyData = (): FakeData => ({
@@ -33,6 +47,13 @@ export const emptyData = (): FakeData => ({
   categories: [],
   statusNames: new Map(),
   syncRuns: [],
+  hourStats: [],
+  leads: [],
+  leadCalls: [],
+  callbacks: [],
+  leadStates: new Map(),
+  settings: new Map(),
+  dispoCounts: [],
 });
 
 const inUsers = (users: string[] | null, user: string) => users === null || users.includes(user);
@@ -111,6 +132,61 @@ export function createFakeStore(data: FakeData = emptyData()): ReadStore {
     },
     async lastSuccess(job) {
       return runsOf(job).find((run) => run.status === "success") ?? null;
+    },
+    async hourStats(fromDay, toDay, users) {
+      return data.hourStats.filter((h) => h.statDate >= fromDay && h.statDate <= toDay && inUsers(users, h.vicidialUser));
+    },
+    async allCalls(filter, limit) {
+      return data.calls
+        .filter((c) => matchesCall(c, filter))
+        .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())
+        .slice(0, limit);
+    },
+    async *readings(users, since, until) {
+      const rows = data.snapshots
+        .filter((s) => inUsers(users, s.vicidialUser) && s.takenAt >= since && s.takenAt < until)
+        .map(({ vicidialUser, takenAt, status, pauseCode, campaignId }) => ({ vicidialUser, takenAt, status, pauseCode, campaignId }))
+        .sort((a, b) => a.vicidialUser.localeCompare(b.vicidialUser) || a.takenAt.getTime() - b.takenAt.getTime());
+      // Small batches, so tests cover readings that span two batches.
+      for (let i = 0; i < rows.length; i += 3) yield rows.slice(i, i + 3);
+    },
+    async lead(leadId) {
+      return data.leads.find((l) => l.leadId === leadId) ?? null;
+    },
+    async leadCalls(phones) {
+      return data.leadCalls
+        .filter((c) => phones.includes(c.phone))
+        .sort((a, b) => b.callDate.getTime() - a.callDate.getTime() || a.vicidialUser.localeCompare(b.vicidialUser));
+    },
+    async callsOfLead(leadId) {
+      return data.calls.filter((c) => c.leadId === leadId).sort(newestFirst);
+    },
+    async callbacksOfLead(leadId) {
+      return data.callbacks.filter((c) => c.leadId === leadId).sort((a, b) => b.callbackAt.getTime() - a.callbackAt.getTime());
+    },
+    async callbacksSince(since) {
+      return data.callbacks.filter((c) => c.callbackAt >= since).sort((a, b) => a.callbackAt.getTime() - b.callbackAt.getTime());
+    },
+    async leadStates(leadIds) {
+      return new Map([...data.leadStates].filter(([id]) => leadIds.includes(id)));
+    },
+    async settingValues(keys) {
+      return new Map([...data.settings].filter(([key]) => keys.includes(key)));
+    },
+    async dispoCounts(fromDay, toDay) {
+      return data.dispoCounts.filter((d) => d.statDate >= fromDay && d.statDate <= toDay);
+    },
+    async callStatusCounts(start, end) {
+      const counts = new Map<string, number>();
+      for (const c of data.calls)
+        if (c.status !== null && c.startedAt >= start && c.startedAt < end) counts.set(c.status, (counts.get(c.status) ?? 0) + 1);
+      return counts;
+    },
+    async runStarts(job, status, since) {
+      return data.syncRuns
+        .filter((r) => r.job === job && r.status === status && r.startedAt >= since)
+        .map((r) => r.startedAt)
+        .sort((a, b) => a.getTime() - b.getTime());
     },
     async syncRuns({ job, status }, { skip, take }) {
       const all = data.syncRuns

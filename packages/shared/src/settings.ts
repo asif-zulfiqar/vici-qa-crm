@@ -3,7 +3,7 @@
 // invalid value -> 400) and stores the values in the `settings` table. Code that reads a
 // setting uses `settingValue`, so a missing or no longer valid stored value gives the default.
 //
-// To add a setting: add one entry here (Task 05 adds the alerts.* keys). Nothing else changes.
+// To add a setting: add one entry here. Nothing else changes.
 import { z } from "zod";
 
 const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -50,6 +50,22 @@ export const SETTINGS = {
     description: "QA only checks recordings at least this many seconds long.",
     schema: z.int().min(0).max(3600),
     defaultValue: 60,
+  }),
+  // Task 05: live alerts (GET /api/alerts/live).
+  "alerts.pause_max_minutes": define({
+    description: "Live alert when an agent is paused (any pause code) longer than this many minutes.",
+    schema: z.int().min(1).max(240),
+    defaultValue: 15,
+  }),
+  "alerts.wait_max_minutes": define({
+    description: "Live alert when an agent is waiting for a call (READY) longer than this many minutes.",
+    schema: z.int().min(1).max(240),
+    defaultValue: 10,
+  }),
+  "alerts.dispo_max_minutes": define({
+    description: "Live alert when an agent stays in DISPO (choosing the call's result) longer than this many minutes.",
+    schema: z.int().min(1).max(60),
+    defaultValue: 2,
   }),
 };
 

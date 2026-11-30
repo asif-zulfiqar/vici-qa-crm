@@ -188,6 +188,8 @@ Run from the repository root.
 | `npm run db:migrate` | Applies the committed database migrations |
 | `npm run sync:once -w @vici/worker` | Runs every sync job once for today, prints a summary and exits |
 | `npm run sync:once -w @vici/worker -- --date=2026-11-24` | The same for a past day (no live floor) |
+| `npm run outcomes:check -w @vici/worker -- --limit=30` | Read only: for calls without a disposition, how far VICIdial's log row is from the recording start (default 100 calls) |
+| `npm run probe -w @vici/shared -- --save --date=2026-11-25` | Read only: also saves VICIdial's `call_dispo_report` answer as the parser's test fixture 
 | `npm run admin:promote -w @vici/db -- --email=person@example.com` | Makes that user an admin (they must have logged in once); writes an `audit_log` row |
 | `npm run dev:token -w @vici/api` | Development only: logs in with email and password and prints an access token for curl |
 
@@ -211,6 +213,8 @@ first admin is made with `admin:promote` in a terminal, never over HTTP. The tok
   stats, by the profile's VICIdial user.)
 - After pulling new code, run `npm run db:seed` once: it adds new permissions to their default
   roles, and never puts back a permission an admin removed.
+- The seed also adds the default outcome categories (only when there are none) and the default
+  status mappings (only for statuses without a mapping).
 - Admin routes (`/api/admin/...`): users and overrides (`users.manage`), outcome categories,
   status names and status mappings (`outcomes.manage`), settings (`settings.manage`). Every
   change writes an `audit_log` row in the same transaction. Nobody can deactivate themselves

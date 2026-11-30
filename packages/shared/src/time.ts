@@ -79,3 +79,47 @@ export function vicidialDayCount(from: string, to: string): number {
 export function vicidialHour(date: Date): number {
   return DateTime.fromJSDate(date, { zone: VICIDIAL_TZ }).hour;
 }
+
+/** The reference timezone shown next to Eastern (R20). Pakistan has no DST. */
+export const REFERENCE_TZ = "Asia/Karachi";
+
+/** Date -> "2026-11-19 20:27:36" in any IANA timezone (CSV columns in ET and PKT). */
+export function formatInZone(date: Date, zone: string): string {
+  const dt = DateTime.fromJSDate(date, { zone });
+  if (!dt.isValid) throw new Error(`Invalid timezone: "${zone}"`);
+  return dt.toFormat(TIME_FORMAT);
+}
+
+export type BucketPeriod = "hour" | "day" | "week" | "month";
+
+/**
+ * The US Eastern bucket a moment falls in, with its label and its first moment:
+ *   hour  "2026-11-25 14:00"   day "2026-11-25"   week "2026-11-23" (Monday)   month "2026-11"
+ * Weeks start on Monday (ISO). On the November DST day the hour 01:00 happens twice; both
+ * moments get the label "... 01:00" (and the start of the first one).
+ */
+export function vicidialBucket(date: Date, period: BucketPeriod): { bucket: string; start: Date } {
+  const dt = DateTime.fromJSDate(date, { zone: VICIDIAL_TZ });
+  switch (period) {
+    case "hour": {
+      const start = dt.startOf("hour");
+      return { bucket: start.toFormat("yyyy-MM-dd HH:00"), start: start.toJSDate() };
+    }
+    case "day":
+      return { bucket: dt.toFormat(DATE_FORMAT), start: dt.startOf("day").toJSDate() };
+    case "week": {
+      const start = dt.startOf("week");
+      return { bucket: start.toFormat(DATE_FORMAT), start: start.toJSDate() };
+    }
+    case "month": {
+      const start = dt.startOf("month");
+      return { bucket: start.toFormat("yyyy-MM"), start: start.toJSDate() };
+    }
+  }
+}
+
+/** The bucket of a whole Eastern day ("2026-11-25"), for day, week or month (daily totals). */
+export function vicidialDayBucket(day: string, period: Exclude<BucketPeriod, "hour">): { bucket: string; start: Date } {
+  const { start } = vicidialDayRange(day);
+  return vicidialBucket(start, period);
+}

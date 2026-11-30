@@ -7,6 +7,10 @@ import {
   toVicidialDate,
   toVicidialTime,
   vicidialDayRange,
+  formatInZone,
+  REFERENCE_TZ,
+  vicidialBucket,
+  vicidialDayBucket,
   vicidialHour,
   vicidialTimeOnDay,
 } from "../src/time";
@@ -79,5 +83,44 @@ describe("vicidialHour", () => {
     // 1 Nov 2026: 01:00-01:59 happens twice (EDT, then EST).
     expect(vicidialHour(new Date("2026-11-01T05:30:00Z"))).toBe(1);
     expect(vicidialHour(new Date("2026-11-01T06:30:00Z"))).toBe(1);
+  });
+});
+
+describe("buckets", () => {
+  const at = (iso: string) => new Date(iso);
+  it("hour, day, week (Monday) and month, in Eastern time", () => {
+    const t = at("2026-11-25T19:45:10Z"); // Wed 25 Nov 14:45:10 EST
+    expect(vicidialBucket(t, "hour")).toEqual({ bucket: "2026-11-25 14:00", start: at("2026-11-25T19:00:00Z") });
+    expect(vicidialBucket(t, "day")).toEqual({ bucket: "2026-11-25", start: at("2026-11-25T05:00:00Z") });
+    expect(vicidialBucket(t, "week")).toEqual({ bucket: "2026-11-23", start: at("2026-11-23T05:00:00Z") });
+    expect(vicidialBucket(t, "month")).toEqual({ bucket: "2026-11", start: at("2026-11-01T04:00:00Z") }); // 1 Nov 00:00 EDT
+  });
+
+  it("a moment just before midnight Eastern is still that day (UTC is already the next day)", () => {
+    expect(vicidialBucket(at("2026-11-26T04:59:59Z"), "day").bucket).toBe("2026-11-25");
+    expect(vicidialBucket(at("2026-11-26T05:00:00Z"), "day").bucket).toBe("2026-11-26");
+  });
+
+  it("a Sunday belongs to the week that started on the Monday before", () => {
+    expect(vicidialBucket(at("2026-11-29T20:00:00Z"), "week").bucket).toBe("2026-11-23");
+    expect(vicidialBucket(at("2026-11-30T20:00:00Z"), "week").bucket).toBe("2026-11-30");
+  });
+
+  it("the DST day: hour 01 twice gets one label", () => {
+    expect(vicidialBucket(at("2026-11-01T05:30:00Z"), "hour").bucket).toBe("2026-11-01 01:00");
+    expect(vicidialBucket(at("2026-11-01T06:30:00Z"), "hour").bucket).toBe("2026-11-01 01:00");
+  });
+
+  it("vicidialDayBucket groups whole days", () => {
+    expect(vicidialDayBucket("2026-11-29", "week")).toEqual(vicidialBucket(at("2026-11-29T12:00:00Z"), "week"));
+    expect(vicidialDayBucket("2026-11-30", "month").bucket).toBe("2026-11");
+    expect(vicidialDayBucket("2026-12-01", "day")).toEqual({ bucket: "2026-12-01", start: at("2026-12-01T05:00:00Z") });
+  });
+
+  it("formatInZone gives Eastern and Pakistan time", () => {
+    const t = at("2026-11-25T15:30:00Z");
+    expect(formatInZone(t, "America/New_York")).toBe("2026-11-25 10:30:00");
+    expect(formatInZone(t, REFERENCE_TZ)).toBe("2026-11-25 20:30:00");
+    expect(() => formatInZone(t, "Not/AZone")).toThrow("Invalid timezone");
   });
 });

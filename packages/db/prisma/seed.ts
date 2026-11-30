@@ -4,9 +4,11 @@
 // - A permission that is new in the database is added to its default roles once. A permission
 //   an admin removed from a role is never put back (rule in src/seed-rules.ts).
 // - Permission descriptions belong to the code, so they are updated.
+// - Outcome categories only when the table is empty; default status mappings only where the
+//   status has no "*" mapping yet (rules in src/seed-rules.ts).
 import { prisma } from "../src/client";
 import { PERMISSIONS } from "../src/permission-keys";
-import { DEFAULT_ROLES, rolePermissionsToAdd } from "../src/seed-rules";
+import { categoriesToSeed, DEFAULT_ROLES, mappingsToSeed, rolePermissionsToAdd } from "../src/seed-rules";
 
 // Status codes seen in testing. Names follow VICIdial's default system statuses;
 // GVM and PVM are custom on our dialer and are left for the admin to name.
@@ -61,9 +63,28 @@ async function main() {
     skipDuplicates: true,
   });
 
+  const categories = categoriesToSeed(await prisma.outcomeCategory.count());
+  const { count: categoriesAdded } =
+    categories.length > 0
+      ? await prisma.outcomeCategory.createMany({ data: [...categories], skipDuplicates: true })
+      : { count: 0 };
+  const [statuses, savedCategories, starMappings] = await Promise.all([
+    prisma.vicidialStatus.findMany({ select: { status: true } }),
+    prisma.outcomeCategory.findMany({ select: { id: true, key: true } }),
+    prisma.statusMapping.findMany({ where: { campaignId: "*" }, select: { status: true } }),
+  ]);
+  const mappings = mappingsToSeed(
+    new Set(statuses.map((s) => s.status)),
+    new Map(savedCategories.map((c) => [c.key, c.id])),
+    new Set(starMappings.map((m) => m.status)),
+  );
+  const { count: mappingsAdded } =
+    mappings.length > 0 ? await prisma.statusMapping.createMany({ data: mappings, skipDuplicates: true }) : { count: 0 };
+
   console.log(
     `seed done: ${Object.keys(PERMISSIONS).length} permissions (${newPermissionKeys.size} new), ` +
-      `${DEFAULT_ROLES.length} roles, ${rolePermissionsAdded} role permissions added, ${statusesAdded} statuses added`,
+      `${DEFAULT_ROLES.length} roles, ${rolePermissionsAdded} role permissions added, ${statusesAdded} statuses added, ` +
+      `${categoriesAdded} outcome categories added, ${mappingsAdded} status mappings added`,
   );
 }
 

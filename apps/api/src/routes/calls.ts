@@ -1,5 +1,7 @@
 // Calls (R7, R8).
 //   GET /api/calls                 CallsResponse: paged, newest first
+//                                  (format=csv with reports.export: every call of the filters,
+//                                  oldest first, at most 50,000; same masking)
 //   GET /api/calls/:recordingId    CallDetailResponse: the call + other calls to the same phone
 // Every call has its outcome category next to the raw status (mappings loaded once per
 // request). Phone and lead id are masked without calls.view_pii. The recording URL never
@@ -20,6 +22,8 @@ import {
 } from "../lib/query";
 import { createOutcomeResolver, outcomeConditions, type OutcomeMapping } from "../lib/resolve-outcome";
 import { notFound } from "../http/errors";
+import { csvFileName, MAX_CSV_ROWS, sendCsv, timeCells, timeHeader } from "../lib/csv";
+import { wantsCsv } from "../lib/export";
 import type { RouteRegistrar } from "../http/route";
 import { parseInput } from "../http/validate";
 import type { CallRecord, ReadStore } from "../services/read-store";
@@ -70,21 +74,61 @@ async function callPresenter(store: ReadStore, canSeePii: boolean) {
 export function callRoutes(r: RouteRegistrar, { store }: DataDeps): void {
   r.get("/calls", "calls.view", async (req, res, { access }) => {
     const q = parseInput(listQuery, req.query, "query");
+    const csv = wantsCsv(req, access);
     const users = await allowedUsers(store, agentScope(access), { agent: q.agent, team: q.team });
     const { present, mappings } = await callPresenter(store, access.permissions.has("calls.view_pii"));
-    const { items, total } = await store.calls(
-      {
-        start: q.start,
-        end: q.end,
-        users,
-        status: q.status,
-        outcome: q.outcome !== undefined ? outcomeConditions(mappings, q.outcome) : undefined,
-        campaign: q.campaign,
-        minLengthSec: q.minLengthSec,
-        hasStatus: q.hasStatus === undefined ? undefined : q.hasStatus === "yes",
-      },
-      pageWindow(q),
-    );
+    const filter = {
+      start: q.start,
+      end: q.end,
+      users,
+      status: q.status,
+      outcome: q.outcome !== undefined ? outcomeConditions(mappings, q.outcome) : undefined,
+      campaign: q.campaign,
+      minLengthSec: q.minLengthSec,
+      hasStatus: q.hasStatus === undefined ? undefined : q.hasStatus === "yes",
+    };
+    if (csv) {
+      const all = (await store.allCalls(filter, MAX_CSV_ROWS + 1)).map(present);
+      await sendCsv(
+        res,
+        {
+          name: "calls",
+          header: [
+            ...timeHeader("started"),
+            "agent",
+            "campaign",
+            "list",
+            "phone",
+            "lead",
+            "recording length (s)",
+            "call length (s)",
+            "status",
+            "status name",
+            "outcome",
+            "hung up by",
+            "recording id",
+          ],
+          rows: all.map((c) => [
+            ...timeCells(c.startedAt),
+            c.vicidialUser,
+            c.campaignId,
+            c.listId,
+            c.phone,
+            c.leadId,
+            c.durationSec,
+            c.callLengthSec,
+            c.status,
+            c.statusName,
+            c.outcome?.name ?? null,
+            c.hangupReason,
+            c.recordingId,
+          ]),
+        },
+        csvFileName("calls", q.from, q.to),
+      );
+      return;
+    }
+    const { items, total } = await store.calls(filter, pageWindow(q));
     const body: CallsResponse = { items: items.map(present), page: q.page, pageSize: q.pageSize, total };
     res.json(body);
   });

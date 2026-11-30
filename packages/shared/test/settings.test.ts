@@ -11,8 +11,14 @@ function problems(key: Parameters<typeof parseSetting>[0], value: unknown): stri
 }
 
 describe("settings registry", () => {
-  it("has the keys of Task 04, and every default passes its own schema", () => {
-    expect(SETTING_KEYS).toEqual(["hr.shifts", "qa.min_call_length_sec"]);
+  it("has the keys of Tasks 04 and 05, and every default passes its own schema", () => {
+    expect(SETTING_KEYS).toEqual([
+      "hr.shifts",
+      "qa.min_call_length_sec",
+      "alerts.pause_max_minutes",
+      "alerts.wait_max_minutes",
+      "alerts.dispo_max_minutes",
+    ]);
     for (const key of SETTING_KEYS) {
       expect(parseSetting(key, SETTINGS[key].defaultValue).success, key).toBe(true);
       expect(SETTINGS[key].description.length, key).toBeGreaterThan(10);
@@ -109,5 +115,17 @@ describe("settingValue", () => {
     const { value } = settingValue("hr.shifts", undefined);
     value["*"]!.lateGraceMinutes = 99;
     expect(SETTINGS["hr.shifts"].defaultValue["*"].lateGraceMinutes).toBe(10);
+  });
+});
+
+describe("alerts.*", () => {
+  it("are whole minutes within their limits", () => {
+    expect(problems("alerts.pause_max_minutes", 15)).toEqual([]);
+    expect(problems("alerts.pause_max_minutes", 0)).toHaveLength(1);
+    expect(problems("alerts.wait_max_minutes", 241)).toHaveLength(1);
+    expect(problems("alerts.dispo_max_minutes", 60)).toEqual([]);
+    expect(problems("alerts.dispo_max_minutes", 61)).toHaveLength(1);
+    expect(problems("alerts.dispo_max_minutes", 1.5)).toHaveLength(1);
+    expect(settingValue("alerts.dispo_max_minutes", undefined).value).toBe(2);
   });
 });

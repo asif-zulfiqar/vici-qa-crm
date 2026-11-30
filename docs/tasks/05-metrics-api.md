@@ -41,6 +41,14 @@ Snapshot rule (one pure function, tested): each snapshot stands for the time unt
 agent's next snapshot, capped at 2 minutes (longer = a gap, not counted). This is about 30 s
 accurate, as the scope says.
 
+**Changed on 1 Dec (as built, `apps/api/src/lib/spans.ts`):** a reading counts only when the
+same agent's next reading comes within 2 minutes; a longer gap counts nothing, and an agent's
+last reading counts nothing (there is no next one). A span belongs to the bucket in which it
+starts. VICIdial's time totals are per agent, not per campaign: with `campaign`, the agents and
+time routes keep the agents that had calls in that campaign, but their times stay whole; the
+call-based values (numbers dialed, dispositions, results) and the reading-based ones (pause
+codes, DISPO) are filtered by the campaign itself.
+
 ## Routes
 
 | Method and path | Permission | Returns |
@@ -58,6 +66,30 @@ accurate, as the scope says.
 | `GET /api/alerts/live` | `live_floor.view` | agents now over a limit: paused, waiting (READY) or in DISPO for longer than the settings allow |
 | `GET /api/callbacks` | `callbacks.view` | due today, upcoming, missed (still CALLBK and the time has passed), per agent |
 
+**Changed on 1 Dec (as built):**
+- Bucket labels: `"2026-11-25 14:00"`, `"2026-11-25"`, the week's Monday, `"2026-11"`; `start` is
+  UTC. On the November DST day hour 01 happens twice and is one bucket.
+- `teamAverage` = the bucket's totals divided by the agents with logged-in time.
+- `/metrics/timesheet` has no `period` (always per day); a day is listed when it has stats or
+  readings. `/metrics/logged-in` counts agents with logged-in time in `agent_daily_stats` (more
+  reliable than readings) and takes `period` day or month only.
+- `/metrics/results`: `successes` (categories marked success, the appointments), `contacts`,
+  `conversion` = successes / contacts.
+- Added `GET /api/calls/:recordingId/lead` (same answer as `/api/leads/:leadId`) for users
+  without `calls.view_pii`, who never see a lead id. A lead with no call in the user's scope
+  answers 404 (users who see every team also get a lead that has only calls). The history lists
+  only calls by agents in the scope (so `timesDialed` counts those), finds the phone with and
+  without a leading 1, and links each log row to our recording with the sync's match rule.
+  Without `calls.view_pii`: phone last 4 digits, names, address, postal code, email, vendor lead
+  code and callback comments hidden; city, state and source stay.
+- `/api/callbacks`: a callback is open while VICIdial has not set it INACTIVE and the lead is
+  still CALLBK (unknown lead status = open). Due today = later today; missed = time passed
+  (last 30 days); upcoming = after today. A callback for "anyone" (no agent) is shown only to
+  users who see every team; in `perAgent` it is `vicidialUser: ""`.
+- `/api/alerts/live`: READY and CLOSER both count as waiting.
+- `/api/live-floor/agents/:user`: `today` comes from today's `agent_daily_stats`.
+- Metrics read at most 200,000 calls per request (more -> 400, choose a smaller range).
+
 `contacts` = calls whose outcome category is not one of: No answer, Voicemail, Ringing,
 Dead call (categories by key, see the seed below). A call without a mapped category is not a
 contact.
@@ -72,6 +104,12 @@ Extend `GET /api/sync/health`:
 - `snapshotGaps`: today's periods longer than 2 minutes without a successful live-floor run.
 - `banner`: true when a job is late, the last live-floor run failed, or `dispoCheck` is not ok.
   The dashboard shows a banner from it on every page.
+
+**Changed on 1 Dec (as built):** `dispoCheck` is today, then yesterday; a day without counts
+from VICIdial is `available: false` (not a problem). Our side counts the calls with a status
+(started that Eastern day), VICIdial's side sums every campaign. Gaps also count from the start
+of the day to the first successful run and from the last run to now. `bannerReasons` says why.
+The four fields are now required in `SyncHealthResponse`.
 
 ## Settings registry additions
 
@@ -91,6 +129,11 @@ Default mappings, only where none exists: `SALE` → Appointment set, `CALLBK` �
 `NI` → Not interested, `N` → No answer, `A` → Voicemail, `DAIR` → Dead call. Every other
 status stays unmapped until the owner answers (the scope lists this question for day 4).
 
+**Changed on 1 Dec (as built, `packages/db/src/seed-rules.ts`):** keys `appointment_set`,
+`callback`, `potential`, `email_or_number_collected`, `not_interested`, `no_answer`,
+`voicemail`, `ringing`, `dead_call` (non-contacts: the last four). A default mapping is added
+only when the status exists, the category key exists and the status has no `"*"` mapping.
+
 ## CSV export
 
 - Every list and metrics route accepts `format=csv` and then also needs `reports.export`.
@@ -98,6 +141,13 @@ status stays unmapped until the owner answers (the scope lists this question for
   smaller range). Same masking as JSON. File name like `agents-2026-11-20_2026-11-26.csv`.
 - Stream it; first line = headers; times in Eastern with a second column in Pakistan time.
 - PDF is made in the dashboard (Task 06).
+
+**Changed on 1 Dec (as built, `apps/api/src/lib/csv.ts`):** `format=csv` works on `/api/calls`,
+`/api/agents/daily`, `/api/sync/runs`, every `/api/metrics` route and `/api/callbacks`
+(`format` other than json or csv -> 400). The file starts with a UTF-8 byte order mark (Excel),
+uses CRLF line ends, and a text cell starting with = + - @ gets a leading ' (no spreadsheet
+formulas from data). It is written in chunks with backpressure; the rows are built in memory
+first (at most 50,000).
 
 ## Tests
 

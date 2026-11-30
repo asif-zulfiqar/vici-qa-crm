@@ -211,17 +211,14 @@ export type SyncJobHealth = {
 export type SyncHealthResponse = {
   asOf: string;
   jobs: SyncJobHealth[];
-  /**
-   * Task 05. OPTIONAL until the api sends them; they become required then.
-   * VICIdial's own disposition counts vs ours, for today and yesterday.
-   */
-  dispoCheck?: DispoCheckDay[];
-  /** Task 05 (optional for now): today's periods over 2 minutes without a successful live-floor run. */
-  snapshotGaps?: SnapshotGap[];
-  /** Task 05 (optional for now): show a banner on every page (a job is late, the live floor failed, or dispoCheck is not ok). */
-  banner?: boolean;
-  /** Task 05 (optional for now): why `banner` is true, in words ("job calls is late"). */
-  bannerReasons?: string[];
+  /** VICIdial's own disposition counts vs ours: today, then yesterday. */
+  dispoCheck: DispoCheckDay[];
+  /** Today's periods over 2 minutes without a successful live-floor run. */
+  snapshotGaps: SnapshotGap[];
+  /** Show a banner on every page: a job is late, the last live-floor run failed, or dispoCheck is not ok. */
+  banner: boolean;
+  /** Why `banner` is true, in words ("job calls is late"). */
+  bannerReasons: string[];
 };
 
 /** One status of one day: VICIdial's count (call_dispo_report) vs the calls in our database. */
@@ -673,5 +670,6 @@ export type CallbacksResponse = {
   dueToday: CallbackItem[];
   upcoming: CallbackItem[];
   missed: CallbackItem[];
+  /** vicidialUser "" = callbacks for anyone (no agent). */
   perAgent: (AgentRef & { dueToday: number; upcoming: number; missed: number })[];
 };

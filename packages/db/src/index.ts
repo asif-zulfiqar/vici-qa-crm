@@ -11,6 +11,7 @@ export {
   type PermissionOverride,
   type PermissionsDb,
 } from "./permissions";
+export { DEFAULT_OUTCOME_CATEGORIES, NON_CONTACT_CATEGORY_KEYS } from "./seed-rules";
 export {
   ADMIN_ROLE_KEY,
   isPermissionKey,

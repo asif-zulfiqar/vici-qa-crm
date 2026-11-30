@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { PERMISSION_KEYS, type PermissionKey } from "../src/permission-keys";
-import { DEFAULT_ROLES, rolePermissionsToAdd } from "../src/seed-rules";
+import {
+  categoriesToSeed,
+  DEFAULT_OUTCOME_CATEGORIES,
+  DEFAULT_STATUS_MAPPINGS,
+  DEFAULT_ROLES,
+  mappingsToSeed,
+  NON_CONTACT_CATEGORY_KEYS,
+  rolePermissionsToAdd,
+} from "../src/seed-rules";
 
 const role = (key: string) => DEFAULT_ROLES.find((r) => r.key === key)!;
 const rolesWith = (permission: PermissionKey) =>
@@ -36,5 +44,52 @@ describe("rolePermissionsToAdd", () => {
     expect(rolePermissionsToAdd(role("qa"), false, new Set(["calls.view_pii"]))).toEqual(["calls.view_pii"]);
     // The admin removes it from qa. On the next seed run it already exists, so it is not new.
     expect(rolePermissionsToAdd(role("qa"), false, new Set())).toEqual([]);
+  });
+});
+
+describe("default outcome categories and mappings", () => {
+  const ids = new Map(DEFAULT_OUTCOME_CATEGORIES.map((c, i) => [c.key, i + 1]));
+  const statuses = new Set(["SALE", "CALLBK", "NI", "N", "A", "DAIR", "GVM"]);
+
+  it("are added only to an empty table", () => {
+    expect(categoriesToSeed(0).map((c) => c.key)).toEqual([
+      "appointment_set",
+      "callback",
+      "potential",
+      "email_or_number_collected",
+      "not_interested",
+      "no_answer",
+      "voicemail",
+      "ringing",
+      "dead_call",
+    ]);
+    expect(categoriesToSeed(1)).toEqual([]);
+  });
+
+  it("only appointment_set counts as success; the non-contact keys all exist", () => {
+    expect(DEFAULT_OUTCOME_CATEGORIES.filter((c) => c.isSuccess).map((c) => c.key)).toEqual(["appointment_set"]);
+    for (const key of NON_CONTACT_CATEGORY_KEYS) expect(ids.has(key), key).toBe(true);
+    for (const m of DEFAULT_STATUS_MAPPINGS) expect(ids.has(m.categoryKey), m.categoryKey).toBe(true);
+    for (const c of DEFAULT_OUTCOME_CATEGORIES) {
+      expect(c.key).toMatch(/^[a-z][a-z0-9_]{1,39}$/); // the api's rule for category keys
+      expect(c.color).toMatch(/^#[0-9a-f]{6}$/);
+    }
+  });
+
+  it("maps the six statuses for every campaign", () => {
+    expect(mappingsToSeed(statuses, ids, new Set())).toEqual([
+      { status: "SALE", campaignId: "*", outcomeCategoryId: 1 },
+      { status: "CALLBK", campaignId: "*", outcomeCategoryId: 2 },
+      { status: "NI", campaignId: "*", outcomeCategoryId: 5 },
+      { status: "N", campaignId: "*", outcomeCategoryId: 6 },
+      { status: "A", campaignId: "*", outcomeCategoryId: 7 },
+      { status: "DAIR", campaignId: "*", outcomeCategoryId: 9 },
+    ]);
+  });
+
+  it("never overwrites a mapping, and skips unknown statuses and categories", () => {
+    const own = new Map([["appointment_set", 50]]); // an admin's own list with only this key
+    expect(mappingsToSeed(statuses, own, new Set(["SALE"]))).toEqual([]);
+    expect(mappingsToSeed(new Set(["N"]), ids, new Set())).toEqual([{ status: "N", campaignId: "*", outcomeCategoryId: 6 }]);
   });
 });

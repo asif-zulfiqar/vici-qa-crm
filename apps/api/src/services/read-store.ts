@@ -76,6 +76,75 @@ export type SyncRunRecord = {
   notes: string | null;
 };
 
+/** One stored hour (agent_hour_stats): CUMULATIVE day totals at the last reading of the hour. */
+export type HourStatRecord = {
+  vicidialUser: string;
+  statDate: string;
+  hour: number;
+  calls: number;
+  loggedInSec: number;
+  talkSec: number;
+  pauseSec: number;
+  waitSec: number;
+  dispoSec: number;
+  deadSec: number;
+};
+
+/** A live-floor reading as the metrics read it. */
+export type ReadingRecord = {
+  vicidialUser: string;
+  takenAt: Date;
+  status: string;
+  pauseCode: string | null;
+  campaignId: string | null;
+};
+
+/** The lead fields the api shows (personal data: masked by permission). */
+export type LeadRecord = {
+  leadId: string;
+  listId: string | null;
+  status: string | null;
+  phone: string | null;
+  vendorLeadCode: string | null;
+  sourceId: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  address1: string | null;
+  address2: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  email: string | null;
+  calledCount: number | null;
+  lastLocalCallTime: Date | null;
+  entryDate: Date | null;
+};
+
+/** One phone_number_log row (lead_calls). */
+export type LeadCallRecord = {
+  phone: string;
+  callDate: Date;
+  vicidialUser: string;
+  callStatus: string | null;
+  lengthSec: number | null;
+  hangupReason: string | null;
+  listId: string | null;
+};
+
+export type CallbackRecord = {
+  leadId: string;
+  callbackAt: Date;
+  vicidialUser: string | null;
+  status: string | null;
+  comments: string | null;
+};
+
+/** A lead's current status (newest of lead_all_info and lead_status_search) and its phone. */
+export type LeadState = { status: string | null; phone: string | null };
+
+/** call_dispo_report counts, one row per day, campaign and status. */
+export type DispoCountRecord = { statDate: string; campaignId: string; status: string; count: number };
+
 export type Window = { skip: number; take: number };
 export type Found<T> = { items: T[]; total: number };
 
@@ -103,7 +172,38 @@ export interface ReadStore {
   lastSuccess(job: string): Promise<SyncRunRecord | null>;
   /** Newest first. */
   syncRuns(filter: { job?: string | undefined; status?: SyncRunStatus | undefined }, window: Window): Promise<Found<SyncRunRecord>>;
+
+  // --- Task 05 ---
+  /** agent_hour_stats of days fromDay..toDay (both included). */
+  hourStats(fromDay: string, toDay: string, users: string[] | null): Promise<HourStatRecord[]>;
+  /** Every call of the filter (no paging), oldest first. For metrics and CSV. */
+  allCalls(filter: CallFilter, limit: number): Promise<CallRecord[]>;
+  /**
+   * Live-floor readings with since <= takenAt < until, sorted by agent then time, in batches
+   * (a long range never sits in memory at once).
+   */
+  readings(users: string[] | null, since: Date, until: Date): AsyncIterable<ReadingRecord[]>;
+  lead(leadId: string): Promise<LeadRecord | null>;
+  /** Log rows of these phones, newest first. */
+  leadCalls(phones: string[]): Promise<LeadCallRecord[]>;
+  /** Our calls of a lead, newest first. */
+  callsOfLead(leadId: string): Promise<CallRecord[]>;
+  /** A lead's callbacks, newest callback time first. */
+  callbacksOfLead(leadId: string): Promise<CallbackRecord[]>;
+  /** Callbacks with callbackAt >= since. */
+  callbacksSince(since: Date): Promise<CallbackRecord[]>;
+  leadStates(leadIds: string[]): Promise<Map<string, LeadState>>;
+  /** Stored values of these settings keys (missing = not stored). */
+  settingValues(keys: string[]): Promise<Map<string, unknown>>;
+  dispoCounts(fromDay: string, toDay: string): Promise<DispoCountRecord[]>;
+  /** Calls per status (calls with a status) started in [start, end). */
+  callStatusCounts(start: Date, end: Date): Promise<Map<string, number>>;
+  /** Start times of a job's runs with this status since `since`. */
+  runStarts(job: string, status: SyncRunStatus, since: Date): Promise<Date[]>;
 }
+
+/** How many readings one batch holds. */
+export const READING_BATCH = 20_000;
 
 const userFilter = (users: string[] | null) => (users === null ? {} : { vicidialUser: { in: users } });
 
@@ -154,6 +254,26 @@ function callWhere(filter: CallFilter): Prisma.CallWhereInput {
   if (filter.outcome !== undefined) and.push({ OR: filter.outcome.map(outcomeWhere) });
   return { AND: and };
 }
+
+const LEAD_SELECT = {
+  leadId: true,
+  listId: true,
+  status: true,
+  phone: true,
+  vendorLeadCode: true,
+  sourceId: true,
+  firstName: true,
+  lastName: true,
+  address1: true,
+  address2: true,
+  city: true,
+  state: true,
+  postalCode: true,
+  email: true,
+  calledCount: true,
+  lastLocalCallTime: true,
+  entryDate: true,
+} satisfies Prisma.LeadSelect;
 
 export function createPrismaReadStore(db: PrismaClient): ReadStore {
   return {
@@ -258,6 +378,152 @@ export function createPrismaReadStore(db: PrismaClient): ReadStore {
         orderBy: { startedAt: "desc" },
         select: SYNC_RUN_SELECT,
       });
+    },
+
+    async hourStats(fromDay, toDay, users) {
+      const rows = await db.agentHourStat.findMany({
+        where: { ...userFilter(users), statDate: { gte: dbDate(fromDay), lte: dbDate(toDay) } },
+        select: {
+          vicidialUser: true,
+          statDate: true,
+          hour: true,
+          calls: true,
+          loggedInSec: true,
+          talkSec: true,
+          pauseSec: true,
+          waitSec: true,
+          dispoSec: true,
+          deadSec: true,
+        },
+        orderBy: [{ vicidialUser: "asc" }, { statDate: "asc" }, { hour: "asc" }],
+      });
+      return rows.map((row) => ({ ...row, statDate: dayOf(row.statDate) }));
+    },
+
+    async allCalls(filter, limit) {
+      if (filter.outcome?.length === 0 || filter.users?.length === 0) return [];
+      return db.call.findMany({
+        where: callWhere(filter),
+        select: CALL_SELECT,
+        orderBy: [{ startedAt: "asc" }, { recordingId: "asc" }],
+        take: limit,
+      });
+    },
+
+    async *readings(users, since, until) {
+      if (users?.length === 0) return;
+      let cursor: { vicidialUser: string; takenAt: Date } | null = null;
+      for (;;) {
+        const batch: ReadingRecord[] = await db.agentStatusSnapshot.findMany({
+          where: { ...userFilter(users), takenAt: { gte: since, lt: until } },
+          select: { vicidialUser: true, takenAt: true, status: true, pauseCode: true, campaignId: true },
+          orderBy: [{ vicidialUser: "asc" }, { takenAt: "asc" }],
+          take: READING_BATCH,
+          ...(cursor ? { cursor: { vicidialUser_takenAt: cursor }, skip: 1 } : {}),
+        });
+        if (batch.length > 0) yield batch;
+        if (batch.length < READING_BATCH) return;
+        const last = batch.at(-1)!;
+        cursor = { vicidialUser: last.vicidialUser, takenAt: last.takenAt };
+      }
+    },
+
+    lead(leadId) {
+      return db.lead.findUnique({ where: { leadId }, select: LEAD_SELECT });
+    },
+
+    async leadCalls(phones) {
+      const unique = [...new Set(phones)];
+      if (unique.length === 0) return [];
+      return db.leadCall.findMany({
+        where: { phone: { in: unique } },
+        select: {
+          phone: true,
+          callDate: true,
+          vicidialUser: true,
+          callStatus: true,
+          lengthSec: true,
+          hangupReason: true,
+          listId: true,
+        },
+        orderBy: [{ callDate: "desc" }, { vicidialUser: "asc" }],
+      });
+    },
+
+    callsOfLead(leadId) {
+      return db.call.findMany({ where: { leadId }, select: CALL_SELECT, orderBy: CALL_ORDER });
+    },
+
+    callbacksOfLead(leadId) {
+      return db.callback.findMany({
+        where: { leadId },
+        select: { leadId: true, callbackAt: true, vicidialUser: true, status: true, comments: true },
+        orderBy: { callbackAt: "desc" },
+      });
+    },
+
+    callbacksSince(since) {
+      return db.callback.findMany({
+        where: { callbackAt: { gte: since } },
+        select: { leadId: true, callbackAt: true, vicidialUser: true, status: true, comments: true },
+        orderBy: { callbackAt: "asc" },
+      });
+    },
+
+    async leadStates(leadIds) {
+      const unique = [...new Set(leadIds)];
+      const states = new Map<string, LeadState>();
+      if (unique.length === 0) return states;
+      const [leads, hits] = await Promise.all([
+        db.lead.findMany({ where: { leadId: { in: unique } }, select: { leadId: true, status: true, phone: true, syncedAt: true } }),
+        db.leadStatusHit.findMany({
+          where: { leadId: { in: unique } },
+          select: { leadId: true, currentStatus: true, phone: true, syncedAt: true },
+          orderBy: { syncedAt: "desc" },
+        }),
+      ]);
+      // The newest reading of each lead wins (lead_all_info or lead_status_search).
+      const newest = new Map<string, { status: string | null; phone: string | null; at: number }>();
+      const offer = (leadId: string, status: string | null, phone: string | null, at: Date) => {
+        const old = newest.get(leadId);
+        if (!old || at.getTime() > old.at) newest.set(leadId, { status, phone: phone ?? old?.phone ?? null, at: at.getTime() });
+        else if (old.phone === null && phone !== null) old.phone = phone;
+      };
+      for (const lead of leads) offer(lead.leadId, lead.status, lead.phone, lead.syncedAt);
+      for (const hit of hits) offer(hit.leadId, hit.currentStatus, hit.phone, hit.syncedAt);
+      for (const [leadId, { status, phone }] of newest) states.set(leadId, { status, phone });
+      return states;
+    },
+
+    async settingValues(keys) {
+      const rows = await db.setting.findMany({ where: { key: { in: keys } }, select: { key: true, value: true } });
+      return new Map(rows.map((row) => [row.key, row.value as unknown]));
+    },
+
+    async dispoCounts(fromDay, toDay) {
+      const rows = await db.dispoReportCount.findMany({
+        where: { statDate: { gte: dbDate(fromDay), lte: dbDate(toDay) } },
+        select: { statDate: true, campaignId: true, status: true, count: true },
+      });
+      return rows.map((row) => ({ ...row, statDate: dayOf(row.statDate) }));
+    },
+
+    async callStatusCounts(start, end) {
+      const groups = await db.call.groupBy({
+        by: ["status"],
+        where: { startedAt: { gte: start, lt: end }, status: { not: null } },
+        _count: { _all: true },
+      });
+      return new Map(groups.flatMap((g) => (g.status === null ? [] : [[g.status, g._count._all] as const])));
+    },
+
+    async runStarts(job, status, since) {
+      const rows = await db.syncRun.findMany({
+        where: { job, status, startedAt: { gte: since } },
+        select: { startedAt: true },
+        orderBy: { startedAt: "asc" },
+      });
+      return rows.map((row) => row.startedAt);
     },
 
     async syncRuns({ job, status }, { skip, take }) {
