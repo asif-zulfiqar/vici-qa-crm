@@ -5,6 +5,7 @@ import {
   isZeroVicidialTime,
   type AgentStats,
   type Campaign,
+  type DispoReportRow,
   type Lead,
   type LeadCallback,
   type LoggedInAgent,
@@ -439,3 +440,19 @@ export function campaignNearCall(
 
 /** lead_status_search answers at most this many rows; a full answer may be cut off. */
 export const LEAD_STATUS_SEARCH_LIMIT = 2000;
+
+/** One status of one campaign on one Eastern day (dispo_report_counts). */
+export type DispoCountRow = { statDate: Date; campaignId: string; status: string; count: number };
+
+/** Statuses with a count of 0 are left out (VICIdial lists a status for every campaign once it occurs in one). */
+export function toDispoCountRows(report: readonly DispoReportRow[], day: string): DispoCountRow[] {
+  const statDate = dayToDbDate(day);
+  return report.flatMap((row) =>
+    row.statuses
+      .filter((s) => s.count > 0)
+      .map((s) => ({ statDate, campaignId: row.campaignId, status: s.status, count: s.count })),
+  );
+}
+
+/** call_dispo_report joins campaign ids with "-": an id that is not letters, digits or _ cannot be sent. */
+export const DISPO_REPORT_CAMPAIGN = /^[A-Za-z0-9_]{1,20}$/;

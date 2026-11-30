@@ -5,6 +5,7 @@ import { syncAgentStats } from "./jobs/agent-stats";
 import { syncCallbacksTransfers } from "./jobs/callbacks-transfers";
 import { syncCalls } from "./jobs/calls";
 import { syncCampaigns } from "./jobs/campaigns";
+import { syncDispoReport } from "./jobs/dispo-report";
 import { cleanupOldRows } from "./jobs/cleanup";
 import type { DayJob, JobContext, JobResult } from "./jobs/context";
 import { syncLiveFloor } from "./jobs/live-floor";
@@ -16,6 +17,7 @@ export const DAY_JOBS: readonly { name: string; run: DayJob }[] = [
   { name: "agent-stats", run: syncAgentStats },
   { name: "calls", run: syncCalls },
   { name: "callbacks-transfers", run: syncCallbacksTransfers },
+  { name: "dispo-report", run: syncDispoReport },
 ];
 
 /** The Eastern day whose nightly run is due at `now` (from 02:00 on), or null before 02:00. */
@@ -71,6 +73,7 @@ export function buildSchedule(ctx: JobContext, scheduler: Scheduler, secrets: re
     job("agent-stats", every["agent-stats"], () => syncAgentStats(ctx, today())),
     job("calls", every.calls, () => syncCalls(ctx, today())),
     job("callbacks-transfers", every["callbacks-transfers"], () => syncCallbacksTransfers(ctx, today())),
+    job("dispo-report", every["dispo-report"], () => syncDispoReport(ctx, today())),
     {
       name: "nightly",
       everyMs: config.nightly.checkEveryMs,

@@ -7,6 +7,7 @@
 import { redactSecrets, VicidialError } from "./errors";
 import { parseAgentStatsExport } from "./parsers/agent-stats-export";
 import { parseAgentStatus, parseLoggedInAgents } from "./parsers/agents";
+import { parseCallDispoReport } from "./parsers/call-dispo-report";
 import { parseCallStatusStats } from "./parsers/call-status-stats";
 import { parseCallidInfo } from "./parsers/callid-info";
 import { parseCampaignsList } from "./parsers/campaigns";
@@ -138,6 +139,25 @@ export function createVicidialClient(options: VicidialClientOptions) {
       if (campaignIds.length === 0) throw new VicidialError(fn, "invalid_params", "no campaigns given");
       for (const id of campaignIds) check(fn, "campaignId", id, FORMATS.campaignId);
       return run(fn, { campaigns: campaignIds.join("|"), query_date: date }, parseCallStatusStats);
+    },
+
+    /**
+     * VICIdial's own count of calls per status and campaign, for days dateFrom..dateTo (Eastern),
+     * from call_dispo_report. Campaign ids are sent joined with "-" (the function's format),
+     * so an id with a dash is refused.
+     */
+    async callDispoReport(dateFrom: string, dateTo: string, campaignIds: readonly string[]) {
+      const fn = "call_dispo_report";
+      checkDate(fn, "dateFrom", dateFrom);
+      checkDate(fn, "dateTo", dateTo);
+      if (dateFrom > dateTo) throw new VicidialError(fn, "invalid_params", "dateFrom is after dateTo");
+      if (campaignIds.length === 0) throw new VicidialError(fn, "invalid_params", "no campaigns given");
+      for (const id of campaignIds) check(fn, "campaignId", id, /^[A-Za-z0-9_]{1,20}$/);
+      return run(
+        fn,
+        { campaigns: campaignIds.join("-"), query_date: dateFrom, end_date: dateTo, status_breakdown: "1" },
+        parseCallDispoReport,
+      );
     },
 
     /** Leads that had `status` on `date`, each with its CURRENT status. */

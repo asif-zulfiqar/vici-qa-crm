@@ -14,10 +14,12 @@ export const syncJobIntervalsMs = {
   "agent-stats": 5 * MINUTE,
   calls: 10 * MINUTE,
   "callbacks-transfers": 15 * MINUTE,
+  "dispo-report": 15 * MINUTE,
   // The nightly re-sync of yesterday and the cleanup run once a day.
   "nightly:agent-stats": DAY,
   "nightly:calls": DAY,
   "nightly:callbacks-transfers": DAY,
+  "nightly:dispo-report": DAY,
   "nightly:cleanup": DAY,
 } as const satisfies Record<string, number>;
 

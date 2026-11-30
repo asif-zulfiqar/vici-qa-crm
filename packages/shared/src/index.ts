@@ -45,6 +45,7 @@ export {
   type Recording,
 } from "./vicidial/parsers/recording-lookup";
 export { parseCallStatusStats, type CallStatusStats } from "./vicidial/parsers/call-status-stats";
+export { parseCallDispoReport, type DispoReportRow } from "./vicidial/parsers/call-dispo-report";
 export {
   parseLeadAllInfo,
   parseLeadStatusSearch,

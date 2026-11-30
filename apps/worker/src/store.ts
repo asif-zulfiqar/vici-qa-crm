@@ -12,6 +12,7 @@ import {
   type AgentRow,
   type CallbackRow,
   type CampaignReading,
+  type DispoCountRow,
   type HourStatRow,
   type LeadCallRow,
   type LeadRow,
@@ -87,6 +88,10 @@ export interface SyncStore {
   setCallCampaigns(updates: { recordingId: string; campaignId: string }[]): Promise<number>;
   /** Calls of the day without a list id get their lead's list id. Returns calls changed. */
   fillListIdsFromLeads(day: string): Promise<number>;
+  /** Every campaign id we know (from campaigns_list). */
+  campaignIds(): Promise<string[]>;
+  /** Replaces the day's dispo_report_counts with these rows, in one transaction. Returns rows written. */
+  replaceDispoCounts(day: string, rows: DispoCountRow[]): Promise<number>;
   deleteSnapshotsBefore(before: Date): Promise<number>;
   deleteSyncRunsBefore(before: Date): Promise<number>;
 
@@ -460,6 +465,21 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
         ).count;
       }
       return changed;
+    },
+
+    async campaignIds() {
+      const rows = await prisma.campaign.findMany({ select: { campaignId: true }, orderBy: { campaignId: "asc" } });
+      return rows.map((r) => r.campaignId);
+    },
+
+    async replaceDispoCounts(day, rows) {
+      const statDate = dayToDbDate(day);
+      await prisma.$transaction([
+        prisma.dispoReportCount.deleteMany({ where: { statDate } }),
+        // No insert for an empty day (nothing to write).
+        ...(rows.length > 0 ? [prisma.dispoReportCount.createMany({ data: rows })] : []),
+      ]);
+      return rows.length;
     },
 
     async deleteSnapshotsBefore(before) {

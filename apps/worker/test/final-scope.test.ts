@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   fromVicidialTime,
   parseAgentStatsExport,
+  parseCallDispoReport,
   parseLeadAllInfo,
   parseLeadStatusSearch,
   parsePhoneNumberLog,
@@ -15,6 +16,8 @@ import {
 import { syncAgentStats } from "../src/jobs/agent-stats";
 import { syncCallbacksTransfers } from "../src/jobs/callbacks-transfers";
 import { syncCalls } from "../src/jobs/calls";
+import { syncCampaigns } from "../src/jobs/campaigns";
+import { syncDispoReport } from "../src/jobs/dispo-report";
 import {
   campaignNearCall,
   toHourStatRows,
@@ -341,5 +344,80 @@ describe("callbacks-transfers: the 2,000-row limit", () => {
   it("no note below 2,000 rows", async () => {
     const { ctx } = fakeContext({ now: NOW, vici: { leadStatusSearch: async () => leads(1999) } });
     expect((await syncCallbacksTransfers(ctx, DAY)).notes).toEqual([]);
+  });
+});
+
+describe("dispo-report", () => {
+  const counts = (rows: { campaignId: string; status: string; count: number }[]) =>
+    rows.map((r) => `${r.campaignId} ${r.status} ${r.count}`).sort();
+
+  it("asks for the day and every known campaign, and keeps the non-zero counts", async () => {
+    const { ctx, tables, calls } = fakeContext({ now: NOW });
+    await syncCampaigns(ctx);
+    calls.length = 0;
+    const result = await syncDispoReport(ctx, "2026-11-25");
+    expect(calls).toEqual(["call_dispo_report 2026-11-25 2026-11-25 MAIN"]);
+    expect(result).toEqual({ rows: 9, problems: [], notes: [] });
+    expect(counts(tables.dispoCounts)).toEqual(
+      ["MAIN A 7", "MAIN B 10", "MAIN CALLBK 7", "MAIN DAIR 17", "MAIN DC 3", "MAIN DONEM 1", "MAIN INCALL 3", "MAIN N 14", "MAIN NI 1"].sort(),
+    );
+    expect(tables.dispoCounts.every((r) => r.statDate.toISOString() === "2026-11-25T00:00:00.000Z")).toBe(true);
+  });
+
+  it("replaces the day's rows: a status that dropped out of the report is gone; other days stay", async () => {
+    let answer = parseCallDispoReport(fixture("call_dispo_report.txt"));
+    const { ctx, tables } = fakeContext({ now: NOW, vici: { callDispoReport: async () => answer } });
+    await syncCampaigns(ctx);
+    await syncDispoReport(ctx, "2026-11-24");
+    await syncDispoReport(ctx, "2026-11-25");
+    // Later the 3 INCALL calls ended as N.
+    answer = parseCallDispoReport("CAMPAIGN,TOTAL CALLS,N,INCALL\nMAIN,17,17,0\nTOTAL,17,17,0\n");
+    await syncDispoReport(ctx, "2026-11-25");
+    const day = (d: string) => tables.dispoCounts.filter((r) => r.statDate.toISOString().startsWith(d));
+    expect(counts(day("2026-11-25"))).toEqual(["MAIN N 17"]);
+    expect(day("2026-11-24")).toHaveLength(9);
+  });
+
+  it("asks nothing and notes it when no campaign is known yet", async () => {
+    const { ctx, calls } = fakeContext({ now: NOW });
+    const result = await syncDispoReport(ctx, "2026-11-25");
+    expect(result).toEqual({ rows: 0, problems: [], notes: ["call_dispo_report: no campaigns yet, nothing asked"] });
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves out a campaign id with a dash (the report joins ids with dashes)", async () => {
+    const asked: string[][] = [];
+    const { ctx } = fakeContext({
+      now: NOW,
+      vici: {
+        callDispoReport: async (_from: string, _to: string, ids: readonly string[]) => {
+          asked.push([...ids]);
+          return [];
+        },
+      },
+    });
+    await ctx.store.upsertCampaigns([
+      { campaignId: "MAIN", name: null, active: true, dialMethod: null, raw: {} },
+      { campaignId: "OLD-1", name: null, active: false, dialMethod: null, raw: {} },
+    ]);
+    const result = await syncDispoReport(ctx, "2026-11-25");
+    expect(asked).toEqual([["MAIN"]]);
+    expect(result.notes).toEqual(["call_dispo_report: 1 campaign(s) with characters it cannot take were left out"]);
+  });
+
+  it("a failed request fails the run (nothing is replaced)", async () => {
+    const { ctx, tables } = fakeContext({
+      now: NOW,
+      vici: {
+        callDispoReport: async () => {
+          throw new VicidialError("call_dispo_report", "permission", "USER DOES NOT HAVE PERMISSION TO VIEW STATS");
+        },
+      },
+    });
+    await syncCampaigns(ctx);
+    tables.dispoCounts.push({ statDate: new Date("2026-11-25T00:00:00Z"), campaignId: "MAIN", status: "N", count: 4 });
+    const outcome = await runJob(ctx, "dispo-report", () => syncDispoReport(ctx, "2026-11-25"));
+    expect(outcome).toMatchObject({ ok: false, error: "permission: USER DOES NOT HAVE PERMISSION TO VIEW STATS" });
+    expect(tables.dispoCounts).toHaveLength(1);
   });
 });

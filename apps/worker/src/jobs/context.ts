@@ -11,6 +11,7 @@ export type WorkerVici = Pick<
   | "recordingLookup"
   | "phoneNumberLog"
   | "leadAllInfo"
+  | "callDispoReport"
   | "leadStatusSearch"
   | "leadCallbackInfo"
   | "campaignsList"

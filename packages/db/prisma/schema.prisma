@@ -356,6 +356,21 @@ model AgentHourStat {
   @@map("agent_hour_stats")
 }
 
+/// VICIdial's own count of calls per status (call_dispo_report), per Eastern day and campaign.
+/// The sync health page compares it with the calls in our database. Each run replaces the
+/// day's rows (a status can drop out of the report, e.g. INCALL once the call ends).
+model DispoReportCount {
+  statDate   DateTime @map("stat_date") @db.Date
+  campaignId String   @map("campaign_id")
+  status     String
+  count      Int
+  syncedAt   DateTime @updatedAt @map("synced_at") @db.Timestamptz(3)
+
+  /// The primary key starts with stat_date, so it also serves queries by day.
+  @@id([statDate, campaignId, status])
+  @@map("dispo_report_counts")
+}
+
 // ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------

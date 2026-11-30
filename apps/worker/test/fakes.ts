@@ -3,6 +3,7 @@
 // "running a job twice must not duplicate rows" can be tested without a database.
 import {
   parseAgentStatsExport,
+  parseCallDispoReport,
   parseCampaignsList,
   parseLeadAllInfo,
   parseLeadStatusSearch,
@@ -19,6 +20,7 @@ import {
   type AgentRow,
   type CallbackRow,
   type CallOutcome,
+  type DispoCountRow,
   type HourStatRow,
   type LeadCallRow,
   type LeadRow,
@@ -67,6 +69,7 @@ export function createFakeStore(now: () => Date = () => new Date()) {
     leads: new Map<string, LeadRow>(),
     /** key "user YYYY-MM-DD hour" */
     hourStats: new Map<string, HourStatRow>(),
+    dispoCounts: [] as DispoCountRow[],
   };
 
   const store: SyncStore = {
@@ -226,6 +229,14 @@ export function createFakeStore(now: () => Date = () => new Date()) {
       }
       return changed;
     },
+    async campaignIds() {
+      return [...tables.campaigns.keys()].sort();
+    },
+    async replaceDispoCounts(day, rows) {
+      const statDate = dayToDbDate(day).getTime();
+      tables.dispoCounts = [...tables.dispoCounts.filter((r) => r.statDate.getTime() !== statDate), ...rows];
+      return rows.length;
+    },
     async fillListIdsFromLeads(day) {
       const { start, end } = vicidialDayRange(day);
       let changed = 0;
@@ -372,6 +383,10 @@ export function createFakeVici(overrides: Partial<WorkerVici> = {}) {
     async leadCallbackInfo() {
       calls.push("lead_callback_info");
       return [];
+    },
+    async callDispoReport(dateFrom, dateTo, campaignIds) {
+      calls.push(`call_dispo_report ${dateFrom} ${dateTo} ${campaignIds.join("-")}`);
+      return parseCallDispoReport(fixture("call_dispo_report.txt"));
     },
     async campaignsList() {
       calls.push("campaigns_list");

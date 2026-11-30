@@ -273,6 +273,7 @@ describe("nightly", () => {
       "nightly:agent-stats",
       "nightly:calls",
       "nightly:callbacks-transfers",
+      "nightly:dispo-report",
       "nightly:cleanup",
     ]);
     expect(calls).toContain("agent_stats_export");

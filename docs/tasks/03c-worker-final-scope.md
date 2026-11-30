@@ -109,6 +109,13 @@ both write hour 1 (the later values win).
   file anyway.
 - Job `dispo-report` every 15 min for today; the nightly run does yesterday. Store
   (stat_date, campaign_id, status) → count. Upsert.
+
+**Changed on 1 Dec (as built):** the fixture is the real answer of 25 Nov
+(`test/fixtures/call_dispo_report.txt`). Each run REPLACES the day's rows in one transaction
+instead of upserting, because a status can drop out of the report (INCALL becomes the final
+status); zero counts are not stored. The campaigns come from our `campaigns` table; none yet
+= a note, no request. Migration `20261201120000_dispo_report_counts` (the primary key starts
+with the day, so no extra index).
 - If our dialer answers "NO FUNCTION SPECIFIED" (like `users_list`), stop and tell me; we
   then skip this part.
 
