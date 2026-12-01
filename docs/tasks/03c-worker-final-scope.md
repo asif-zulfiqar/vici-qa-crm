@@ -100,6 +100,16 @@ read, and only when that moment is on the synced day (so a run just after midnig
 write yesterday's totals into today's hour 0). On the November DST day hour 01 happens twice;
 both write hour 1 (the later values win).
 
+**Changed on 1 Dec (bugs from the running worker):** bulk writes timed out (Prisma's
+`$transaction` of one upsert per row passed its 5 s limit over the pooler), and live-floor and
+agent-stats deadlocked on `agents`. Every bulk write is now one `INSERT ... ON CONFLICT DO
+UPDATE` per 500 rows (`apps/worker/src/store-sql.ts`, `bulk-sql.ts`), de-duplicated and sorted
+by key (one lock order), retried once on a deadlock or serialization error. Call outcomes,
+tries and lead_calls are written in batches of 50 phones. `npm run store:check` runs every
+write twice on the real database and rolls back. `sync:once` has no lead limit per run, and the
+worker does not ask again for 24 h for a lead VICIdial did not know (one note instead of one per
+lead).
+
 ### 4. VICIdial's own disposition counts (`dispo_report_counts`)
 
 - New read-only client method `callDispoReport(dateFrom, dateTo, campaignIds)` and a parser

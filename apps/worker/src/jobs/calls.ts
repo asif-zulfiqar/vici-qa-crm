@@ -179,9 +179,10 @@ export async function fillOutcomes(
 
 /**
  * lead_all_info for the leads of new calls (first) and for the day's leads not stored yet, at
- * most config.leads.maxPerRun; the rest is a note for the next run. A lead VICIdial does not
- * know is a note too (it may have been deleted). Lead fields are personal data: they never go
- * into problems, notes or logs, only the lead id does.
+ * most ctx.leadsPerRun (default config.leads.maxPerRun; none in sync:once); the rest is a note
+ * for the next run. A lead VICIdial does not know is a note too (it may have been deleted), and
+ * the running worker does not ask for it again for 24 hours. Lead fields are personal data: they
+ * never go into problems, notes or logs, only the lead id does.
  */
 async function syncLeads(
   ctx: JobContext,
@@ -190,17 +191,24 @@ async function syncLeads(
   problems: string[],
   notes: string[],
 ): Promise<number> {
+  const now = ctx.now();
   const missing = await ctx.store.missingLeadIds(dayLeadIds);
-  const wanted = [...new Set([...newLeadIds, ...missing])];
-  const max = config.leads.maxPerRun;
-  if (wanted.length > max) notes.push(`lead_all_info: ${wanted.length - max} lead(s) left for the next run`);
+  const all = [...new Set([...newLeadIds, ...missing])];
+  const remembered = all.filter((id) => ctx.leadsNotFound?.has(id, now));
+  const wanted = all.filter((id) => !ctx.leadsNotFound?.has(id, now));
+  if (remembered.length > 0)
+    notes.push(`lead_all_info: ${remembered.length} lead(s) VICIdial did not know in the last 24 h, not asked again`);
+  const max = ctx.leadsPerRun === undefined ? config.leads.maxPerRun : ctx.leadsPerRun;
+  const todo = max === null ? wanted : wanted.slice(0, max);
+  if (todo.length < wanted.length) notes.push(`lead_all_info: ${wanted.length - todo.length} lead(s) left for the next run`);
 
   let rows = 0;
-  for (const leadId of wanted.slice(0, max)) {
+  for (const leadId of todo) {
     try {
       const lead = (await ctx.vici.leadAllInfo(leadId)).find((l) => l.leadId === leadId);
       if (!lead) {
         notes.push(`lead_all_info lead ${leadId}: not found`);
+        ctx.leadsNotFound?.add(leadId, now);
         continue;
       }
       rows += await ctx.store.upsertLeads([toLeadRow(lead)]);

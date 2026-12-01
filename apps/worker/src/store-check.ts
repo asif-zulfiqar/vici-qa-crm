@@ -258,6 +258,7 @@ export const CHECKS: Check[] = [
 async function main(): Promise<number> {
   console.log("store:check on the real database: every write twice, then ROLLBACK (nothing is saved)");
   let failed = 0;
+  let passed = 0;
   try {
     await prisma.$transaction(
       async (tx) => {
@@ -266,6 +267,7 @@ async function main(): Promise<number> {
           try {
             const note = await check.run(store, tx);
             console.log(`  ok      ${check.name.padEnd(36)} ${note}`);
+            passed++;
           } catch (error) {
             failed++;
             const message = error instanceof Error ? error.message.split("\n").slice(-3).join(" ").slice(0, 400) : String(error);
@@ -286,8 +288,15 @@ async function main(): Promise<number> {
   } finally {
     await prisma.$disconnect();
   }
-  console.log(failed === 0 ? "all checks passed; rolled back, nothing was saved" : `${failed} check(s) FAILED; rolled back, nothing was saved`);
-  return failed === 0 ? 0 : 1;
+  // Count line: a check that did not run (or a line lost on screen) shows here.
+  const total = CHECKS.length;
+  const skipped = total - passed - failed;
+  console.log(
+    passed === total
+      ? `${passed} of ${total} checks ran and passed; rolled back, nothing was saved`
+      : `${passed} of ${total} checks passed, ${failed} FAILED, ${skipped} not run; rolled back, nothing was saved`,
+  );
+  return passed === total ? 0 : 1;
 }
 
 // Only when started as the script, not when imported.

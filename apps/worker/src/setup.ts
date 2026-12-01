@@ -2,7 +2,9 @@
 // One client for the whole process keeps the 1 request/second limit across all jobs.
 import { prisma } from "@vici/db";
 import { createVicidialClient } from "@vici/shared";
+import { config } from "./config";
 import { loadEnv, secretsOf } from "./env";
+import { createExpiringSet } from "./expiring-set";
 import type { JobContext } from "./jobs/context";
 import { createLogger } from "./log";
 import { createPrismaStore } from "./store";
@@ -18,6 +20,12 @@ export function setupWorker(): { ctx: JobContext; secrets: string[] } {
     // One line per VICIdial request is too much at info level (every 30 s): show it at debug.
     logger: { info: (fields, message) => log.debug(fields, message), warn: (fields, message) => log.warn(fields, message) },
   });
-  const ctx: JobContext = { vici, store: createPrismaStore(prisma, { close: () => prisma.$disconnect() }), log, now: () => new Date() };
+  const ctx: JobContext = {
+    vici,
+    store: createPrismaStore(prisma, { close: () => prisma.$disconnect() }),
+    log,
+    now: () => new Date(),
+    leadsNotFound: createExpiringSet(config.leads.notFoundTtlMs),
+  };
   return { ctx, secrets: secretsOf(env) };
 }

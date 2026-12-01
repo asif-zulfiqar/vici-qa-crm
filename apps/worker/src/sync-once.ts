@@ -12,7 +12,9 @@ import { formatSummary, parseDateArg } from "./sync-once-args";
 import { setupWorker } from "./setup";
 
 async function main(): Promise<number> {
-  const { ctx, secrets } = setupWorker();
+  const { ctx: workerCtx, secrets } = setupWorker();
+  // A manual run may take its time: every lead of the day is read, no limit per run.
+  const ctx = { ...workerCtx, leadsPerRun: null };
   try {
     const today = toVicidialDate(ctx.now());
     const day = parseDateArg(process.argv.slice(2), today);

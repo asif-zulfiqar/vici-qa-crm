@@ -36,6 +36,8 @@ export const config = {
   leads: {
     /** At most this many lead_all_info requests per run (one per second); the rest waits for the next run. */
     maxPerRun: 150,
+    /** A lead VICIdial answered "not found" for is not asked again for this long. */
+    notFoundTtlMs: 24 * 60 * MINUTE,
   },
 
   retention: {

@@ -26,6 +26,7 @@ import {
   type CampaignReading,
   type SnapshotRow,
 } from "../src/rows";
+import { createExpiringSet } from "../src/expiring-set";
 import { runJob } from "../src/run-job";
 import { fakeContext } from "./fakes";
 import { fixture } from "./helpers";
@@ -60,6 +61,9 @@ async function setup(vici: NonNullable<Parameters<typeof fakeContext>[0]>["vici"
 }
 
 const asked = (calls: string[], prefix: string) => calls.filter((c) => c.startsWith(prefix));
+
+/** Tests that run 150+ fake leads: more than the default 5 s on a busy machine (all files run in parallel). */
+const HEAVY_TEST_MS = 20_000;
 
 describe("rows: pure conversions", () => {
   it("toLeadCallRows keeps every log row once", () => {
@@ -243,7 +247,7 @@ describe("calls: lead history and leads", () => {
     const second = await syncCalls(ctx, DAY);
     expect(second.notes).not.toContain("lead_all_info: 2 lead(s) left for the next run");
     expect(tables.leads.size).toBe(152);
-  });
+  }, HEAVY_TEST_MS);
 });
 
 describe("calls: campaign and list", () => {
@@ -420,4 +424,55 @@ describe("dispo-report", () => {
     expect(outcome).toMatchObject({ ok: false, error: "permission: USER DOES NOT HAVE PERMISSION TO VIEW STATS" });
     expect(tables.dispoCounts).toHaveLength(1);
   });
+});
+
+describe("leads: not found remembered 24 h; no limit in sync:once", () => {
+  it("expiring set: an entry lives exactly its time", () => {
+    const set = createExpiringSet(24 * 60 * 60_000);
+    const t0 = new Date("2026-11-30T10:00:00Z");
+    set.add("1", t0);
+    expect(set.has("1", new Date("2026-12-01T09:59:59Z"))).toBe(true);
+    expect(set.has("1", new Date("2026-12-01T10:00:00Z"))).toBe(false);
+    expect(set.size(new Date("2026-12-01T10:00:00Z"))).toBe(0);
+  });
+
+  it("a lead VICIdial did not know is not asked again for 24 h: one short note instead", async () => {
+    let now = NOW;
+    let asked = 0;
+    const fake = fakeContext({
+      now: NOW,
+      vici: {
+        leadAllInfo: async (leadId: string) => {
+          asked++;
+          return leadId === "754974" ? [LEAD] : [];
+        },
+      },
+    });
+    const ctx = { ...fake.ctx, now: () => now, leadsNotFound: createExpiringSet(24 * 60 * 60_000) };
+    await ctx.store.insertSnapshots([snapshot("1004", `${DAY} 10:00:00`)]);
+    await syncAgentStats(ctx, DAY);
+
+    const first = await syncCalls(ctx, DAY);
+    expect(first.notes).toContain("lead_all_info lead 754993: not found");
+    expect(asked).toBe(2);
+
+    asked = 0;
+    const second = await syncCalls(ctx, DAY);
+    expect(second.notes).toContain("lead_all_info: 1 lead(s) VICIdial did not know in the last 24 h, not asked again");
+    expect(second.notes).not.toContain("lead_all_info lead 754993: not found");
+    expect(asked).toBe(0);
+
+    now = new Date(NOW.getTime() + 24 * 60 * 60_000); // a day later: asked once more
+    asked = 0;
+    await syncCalls(ctx, DAY);
+    expect(asked).toBe(1);
+  });
+
+  it("leadsPerRun null (sync:once): every lead of the day in one run", async () => {
+    const many: Recording[] = Array.from({ length: 152 }, (_, i) => ({ ...RECORDINGS[0]!, recordingId: `r${i}`, leadId: String(800_000 + i) }));
+    const fake = await setup({ recordingLookup: async (user: string) => (user === "1004" ? many : []) });
+    const result = await syncCalls({ ...fake.ctx, leadsPerRun: null }, DAY);
+    expect(fake.tables.leads.size).toBe(152);
+    expect(result.notes.some((n) => n.includes("left for the next run"))).toBe(false);
+  }, HEAVY_TEST_MS);
 });

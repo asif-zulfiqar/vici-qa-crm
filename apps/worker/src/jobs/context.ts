@@ -1,5 +1,6 @@
 // What every job gets, and what every job returns.
 import { VicidialError, type VicidialClient } from "@vici/shared";
+import type { ExpiringSet } from "../expiring-set";
 import type { Logger } from "../log";
 import type { SyncStore } from "../store";
 
@@ -22,6 +23,13 @@ export type JobContext = {
   store: SyncStore;
   log: Logger;
   now: () => Date;
+  /**
+   * Most lead_all_info requests per calls run; null = no limit (sync:once). Default:
+   * config.leads.maxPerRun.
+   */
+  leadsPerRun?: number | null;
+  /** Lead ids VICIdial did not know, not asked again until they expire (the running worker). */
+  leadsNotFound?: ExpiringSet;
 };
 
 /**
