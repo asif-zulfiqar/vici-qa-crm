@@ -3,28 +3,46 @@
 // fake with the same methods (test/fakes.ts), so no test needs a real database.
 //
 // Every write is idempotent: rows are upserted on their natural key, so running a job twice
-// never duplicates rows.
-import type { Prisma, PrismaClient } from "@vici/db";
+// never duplicates rows. Bulk writes are ONE statement per 500 rows (store-sql.ts), each retried
+// once on a deadlock or serialization error (write-retry.ts). The store never opens a
+// transaction itself, so `npm run store:check` can run it inside one and roll everything back.
+import type { Prisma } from "@vici/db";
 import { vicidialDayRange } from "@vici/shared";
+import { chunks } from "./bulk-sql";
 import {
   callRowChanged,
   dayToDbDate,
   type AgentRow,
   type CallbackRow,
   type CampaignReading,
+  type CampaignRow,
+  type CallRow,
+  type DailyStatRow,
   type DispoCountRow,
   type HourStatRow,
   type LeadCallRow,
   type LeadRow,
-  type CallOutcome,
-  type CallRow,
-  type CampaignRow,
-  type DailyStatRow,
   type LeadStatusHitRow,
   type PendingCall,
   type SnapshotRow,
   type UnmatchedCall,
 } from "./rows";
+import {
+  agentStatements,
+  callbackStatements,
+  callRecordingUpdateStatements,
+  campaignStatements,
+  dailyStatStatements,
+  dispoCountStatements,
+  dispoStaleDeleteStatement,
+  hourStatStatements,
+  leadCallStatements,
+  leadStatements,
+  leadStatusHitStatements,
+  outcomeUpdateStatements,
+  type OutcomeUpdate,
+} from "./store-sql";
+import { withWriteRetry } from "./write-retry";
 
 export type RunResult = {
   status: "success" | "failed";
@@ -57,16 +75,13 @@ export interface SyncStore {
    */
   unmatchedCalls(args: { startedBefore: Date; limit: number }): Promise<{ calls: UnmatchedCall[]; withoutPhone: number }>;
   /**
-   * Fills the outcome of a call that still has no status. Returns false if it already had one.
-   * A null listId keeps the list id the call has (it may come from its lead).
+   * Fills the outcome of calls that still have no status (others are left alone). A null
+   * listId keeps the list id the call has (it may come from its lead). Returns the recording
+   * ids that got their outcome.
    */
-  saveCallOutcome(
-    recordingId: string,
-    outcome: CallOutcome,
-    checkedAt: Date,
-  ): Promise<boolean>;
-  /** Adds 1 to outcome_attempts. */
-  markOutcomeMissing(recordingId: string, checkedAt: Date): Promise<void>;
+  saveCallOutcomes(updates: OutcomeUpdate[]): Promise<string[]>;
+  /** Adds 1 to outcome_attempts of these calls (only while they have no status). Returns calls changed. */
+  markOutcomesMissing(recordingIds: string[], checkedAt: Date): Promise<number>;
   /** Inserts status codes we have not seen yet; never changes an existing one (or its name). */
   addStatusCodes(codes: string[]): Promise<number>;
   upsertLeadStatusHits(rows: LeadStatusHitRow[]): Promise<number>;
@@ -90,7 +105,10 @@ export interface SyncStore {
   fillListIdsFromLeads(day: string): Promise<number>;
   /** Every campaign id we know (from campaigns_list). */
   campaignIds(): Promise<string[]>;
-  /** Replaces the day's dispo_report_counts with these rows, in one transaction. Returns rows written. */
+  /**
+   * Makes the day's dispo_report_counts equal to `rows`: upserts them, then deletes the day's
+   * other rows (a status that dropped out of the report). Returns rows written.
+   */
   replaceDispoCounts(day: string, rows: DispoCountRow[]): Promise<number>;
   deleteSnapshotsBefore(before: Date): Promise<number>;
   deleteSyncRunsBefore(before: Date): Promise<number>;
@@ -106,8 +124,7 @@ export interface SyncStore {
   close(): Promise<void>;
 }
 
-/** Prisma wants JSON columns typed as its own JSON type; our raw objects are plain JSON. */
-const json = (raw: Record<string, unknown>) => raw as Prisma.InputJsonObject;
+export type { OutcomeUpdate };
 
 const CALL_FIELDS = {
   recordingId: true,
@@ -119,78 +136,55 @@ const CALL_FIELDS = {
   recordingUrl: true,
 } as const;
 
-export function createPrismaStore(prisma: PrismaClient): SyncStore {
+/** Ids per `IN (...)` list. */
+const ID_CHUNK = 1000;
+
+/**
+ * `db` is the Prisma client, or a transaction client (store:check runs the store inside one
+ * transaction and rolls it back). `close` disconnects the real client.
+ */
+export function createPrismaStore(db: Prisma.TransactionClient, options: { close?: () => Promise<void> } = {}): SyncStore {
+  /** Runs the statements one after another, each retried once; returns the rows they touched. */
+  const execute = async (statements: Prisma.Sql[]): Promise<number> => {
+    let touched = 0;
+    for (const statement of statements) touched += await withWriteRetry(() => db.$executeRaw(statement));
+    return touched;
+  };
+
   return {
-    async upsertAgents(rows, seenAt) {
-      if (rows.length === 0) return 0;
-      await prisma.$transaction(
-        rows.map((row) => {
-          const data = {
-            fullName: row.fullName,
-            userGroup: row.userGroup,
-            ...(seenAt ? { lastSeenAt: seenAt } : {}),
-          };
-          return prisma.agent.upsert({
-            where: { vicidialUser: row.vicidialUser },
-            create: { vicidialUser: row.vicidialUser, ...data },
-            update: data,
-          });
-        }),
-      );
-      return rows.length;
+    upsertAgents(rows, seenAt) {
+      return execute(agentStatements(rows, seenAt));
     },
 
     async insertSnapshots(rows) {
       if (rows.length === 0) return 0;
-      return (
-        await prisma.agentStatusSnapshot.createMany({
-          data: rows,
-          skipDuplicates: true,
-        })
-      ).count;
+      // One INSERT ... ON CONFLICT DO NOTHING; a live-floor run has one row per agent.
+      return (await withWriteRetry(() => db.agentStatusSnapshot.createMany({ data: rows, skipDuplicates: true }))).count;
     },
 
-    async upsertDailyStats(rows) {
-      if (rows.length === 0) return 0;
-      await prisma.$transaction(
-        rows.map(({ raw, ...row }) => {
-          const data = { ...row, raw: json(raw) };
-          return prisma.agentDailyStat.upsert({
-            where: {
-              vicidialUser_statDate: {
-                vicidialUser: row.vicidialUser,
-                statDate: row.statDate,
-              },
-            },
-            create: data,
-            update: data,
-          });
-        }),
-      );
-      return rows.length;
+    upsertDailyStats(rows) {
+      return execute(dailyStatStatements(rows));
     },
 
     async agentsActiveOn(day) {
       const { start, end } = vicidialDayRange(day);
       const [stats, snapshots] = await Promise.all([
-        prisma.agentDailyStat.findMany({
+        db.agentDailyStat.findMany({
           where: { statDate: dayToDbDate(day) },
           select: { vicidialUser: true },
         }),
-        prisma.agentStatusSnapshot.findMany({
+        db.agentStatusSnapshot.findMany({
           where: { takenAt: { gte: start, lt: end } },
           select: { vicidialUser: true },
           distinct: ["vicidialUser"],
         }),
       ]);
-      return [
-        ...new Set([...stats, ...snapshots].map((r) => r.vicidialUser)),
-      ].sort();
+      return [...new Set([...stats, ...snapshots].map((r) => r.vicidialUser))].sort();
     },
 
     async saveCalls(rows) {
       if (rows.length === 0) return 0;
-      const stored = await prisma.call.findMany({
+      const stored = await db.call.findMany({
         where: { recordingId: { in: rows.map((r) => r.recordingId) } },
         select: CALL_FIELDS,
       });
@@ -200,26 +194,15 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
         const old = byId.get(r.recordingId);
         return old !== undefined && callRowChanged(old, r);
       });
-
       let written = 0;
-      if (fresh.length > 0) {
-        written += (
-          await prisma.call.createMany({ data: fresh, skipDuplicates: true })
-        ).count;
-      }
-      if (changed.length > 0) {
-        await prisma.$transaction(
-          changed.map(({ recordingId, ...data }) =>
-            prisma.call.update({ where: { recordingId }, data }),
-          ),
-        );
-        written += changed.length;
-      }
+      if (fresh.length > 0)
+        written += (await withWriteRetry(() => db.call.createMany({ data: fresh, skipDuplicates: true }))).count;
+      written += await execute(callRecordingUpdateStatements(changed));
       return written;
     },
 
-    async findCallsWithoutStatus({ maxAttempts, startedBefore }) {
-      return prisma.call.findMany({
+    findCallsWithoutStatus({ maxAttempts, startedBefore }) {
+      return db.call.findMany({
         where: {
           status: null,
           phone: { not: null },
@@ -240,7 +223,7 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
 
     async unmatchedCalls({ startedBefore, limit }) {
       const [rows, withoutPhone] = await Promise.all([
-        prisma.call.findMany({
+        db.call.findMany({
           where: { status: null, phone: { not: null }, startedAt: { lte: startedBefore } },
           select: {
             recordingId: true,
@@ -253,7 +236,7 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
           orderBy: [{ startedAt: "desc" }, { recordingId: "desc" }],
           take: limit,
         }),
-        prisma.call.count({ where: { status: null, phone: null, startedAt: { lte: startedBefore } } }),
+        db.call.count({ where: { status: null, phone: null, startedAt: { lte: startedBefore } } }),
       ]);
       // `phone: { not: null }` above: every row has a phone.
       const calls = rows.flatMap((row) => (row.phone === null ? [] : [{ ...row, phone: row.phone }]));
@@ -262,7 +245,7 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
 
     async newRecordingIds(recordingIds) {
       if (recordingIds.length === 0) return [];
-      const known = await prisma.call.findMany({
+      const known = await db.call.findMany({
         where: { recordingId: { in: recordingIds } },
         select: { recordingId: true },
       });
@@ -270,144 +253,71 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
       return [...new Set(recordingIds)].filter((id) => !knownIds.has(id));
     },
 
-    async saveCallOutcome(recordingId, { listId, ...outcome }, checkedAt) {
-      const { count } = await prisma.call.updateMany({
-        where: { recordingId, status: null },
-        // No listId key = leave the column as it is.
-        data: { ...outcome, ...(listId !== null ? { listId } : {}), outcomeCheckedAt: checkedAt },
-      });
-      return count > 0;
+    async saveCallOutcomes(updates) {
+      const saved: string[] = [];
+      for (const statement of outcomeUpdateStatements(updates)) {
+        const rows = await withWriteRetry(() => db.$queryRaw<{ recording_id: string }[]>(statement));
+        saved.push(...rows.map((r) => r.recording_id));
+      }
+      return saved;
     },
 
-    async markOutcomeMissing(recordingId, checkedAt) {
-      await prisma.call.updateMany({
-        where: { recordingId, status: null },
-        data: {
-          outcomeAttempts: { increment: 1 },
-          outcomeCheckedAt: checkedAt,
-        },
-      });
+    async markOutcomesMissing(recordingIds, checkedAt) {
+      let changed = 0;
+      for (const ids of chunks([...new Set(recordingIds)].sort(), ID_CHUNK)) {
+        changed += (
+          await withWriteRetry(() =>
+            db.call.updateMany({
+              where: { recordingId: { in: ids }, status: null },
+              data: { outcomeAttempts: { increment: 1 }, outcomeCheckedAt: checkedAt },
+            }),
+          )
+        ).count;
+      }
+      return changed;
     },
 
     async addStatusCodes(codes) {
       if (codes.length === 0) return 0;
-      const data = [...new Set(codes)].map((status) => ({ status }));
-      return (
-        await prisma.vicidialStatus.createMany({ data, skipDuplicates: true })
-      ).count;
+      const data = [...new Set(codes)].sort().map((status) => ({ status }));
+      return (await withWriteRetry(() => db.vicidialStatus.createMany({ data, skipDuplicates: true }))).count;
     },
 
-    async upsertLeadStatusHits(rows) {
-      if (rows.length === 0) return 0;
-      await prisma.$transaction(
-        rows.map(({ raw, ...row }) => {
-          const data = { ...row, raw: json(raw) };
-          return prisma.leadStatusHit.upsert({
-            where: {
-              status_callDate_leadId: {
-                status: row.status,
-                callDate: row.callDate,
-                leadId: row.leadId,
-              },
-            },
-            create: data,
-            update: data,
-          });
-        }),
-      );
-      return rows.length;
+    upsertLeadStatusHits(rows) {
+      return execute(leadStatusHitStatements(rows));
     },
 
-    async upsertCallbacks(rows) {
-      if (rows.length === 0) return 0;
-      await prisma.$transaction(
-        rows.map(({ raw, ...row }) => {
-          const data = { ...row, raw: json(raw) };
-          return prisma.callback.upsert({
-            where: {
-              leadId_callbackAt: {
-                leadId: row.leadId,
-                callbackAt: row.callbackAt,
-              },
-            },
-            create: data,
-            update: data,
-          });
-        }),
-      );
-      return rows.length;
+    upsertCallbacks(rows) {
+      return execute(callbackStatements(rows));
     },
 
-    async upsertCampaigns(rows) {
-      if (rows.length === 0) return 0;
-      await prisma.$transaction(
-        rows.map(({ raw, ...row }) => {
-          const data = { ...row, raw: json(raw) };
-          return prisma.campaign.upsert({
-            where: { campaignId: row.campaignId },
-            create: data,
-            update: data,
-          });
-        }),
-      );
-      return rows.length;
+    upsertCampaigns(rows) {
+      return execute(campaignStatements(rows));
     },
 
-    async upsertLeadCalls(rows) {
-      if (rows.length === 0) return 0;
-      await prisma.$transaction(
-        rows.map(({ raw, ...row }) => {
-          const data = { ...row, raw: json(raw) };
-          return prisma.leadCall.upsert({
-            where: {
-              phone_callDate_vicidialUser: { phone: row.phone, callDate: row.callDate, vicidialUser: row.vicidialUser },
-            },
-            create: data,
-            update: data,
-          });
-        }),
-      );
-      return rows.length;
+    upsertLeadCalls(rows) {
+      return execute(leadCallStatements(rows));
     },
 
     async missingLeadIds(leadIds) {
       const unique = [...new Set(leadIds)];
       if (unique.length === 0) return [];
-      const known = await prisma.lead.findMany({ where: { leadId: { in: unique } }, select: { leadId: true } });
+      const known = await db.lead.findMany({ where: { leadId: { in: unique } }, select: { leadId: true } });
       const knownIds = new Set(known.map((l) => l.leadId));
       return unique.filter((id) => !knownIds.has(id));
     },
 
-    async upsertLeads(rows) {
-      if (rows.length === 0) return 0;
-      await prisma.$transaction(
-        rows.map(({ raw, ...row }) => {
-          const data = { ...row, raw: json(raw) };
-          return prisma.lead.upsert({ where: { leadId: row.leadId }, create: data, update: data });
-        }),
-      );
-      return rows.length;
+    upsertLeads(rows) {
+      return execute(leadStatements(rows));
     },
 
-    async upsertHourStats(rows) {
-      if (rows.length === 0) return 0;
-      await prisma.$transaction(
-        rows.map((row) =>
-          prisma.agentHourStat.upsert({
-            where: {
-              vicidialUser_statDate_hour: { vicidialUser: row.vicidialUser, statDate: row.statDate, hour: row.hour },
-            },
-            create: row,
-            update: row,
-          }),
-        ),
-      );
-      return rows.length;
+    upsertHourStats(rows) {
+      return execute(hourStatStatements(rows));
     },
 
-    async callsWithoutCampaign(day) {
+    callsWithoutCampaign(day) {
       const { start, end } = vicidialDayRange(day);
-      return prisma.call.findMany({
+      return db.call.findMany({
         where: { campaignId: null, startedAt: { gte: start, lt: end } },
         select: { recordingId: true, vicidialUser: true, startedAt: true },
       });
@@ -415,7 +325,7 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
 
     async campaignReadings(users, from, to) {
       if (users.length === 0) return [];
-      const rows = await prisma.agentStatusSnapshot.findMany({
+      const rows = await db.agentStatusSnapshot.findMany({
         where: { vicidialUser: { in: users }, takenAt: { gte: from, lte: to }, campaignId: { not: null } },
         select: { vicidialUser: true, takenAt: true, campaignId: true },
       });
@@ -429,26 +339,27 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
       for (const { recordingId, campaignId } of updates)
         byCampaign.set(campaignId, [...(byCampaign.get(campaignId) ?? []), recordingId]);
       let changed = 0;
-      for (const [campaignId, recordingIds] of byCampaign) {
-        changed += (
-          await prisma.call.updateMany({
-            where: { recordingId: { in: recordingIds }, campaignId: null },
-            data: { campaignId },
-          })
-        ).count;
+      for (const [campaignId, recordingIds] of [...byCampaign].sort(([a], [b]) => a.localeCompare(b))) {
+        for (const ids of chunks(recordingIds.sort(), ID_CHUNK)) {
+          changed += (
+            await withWriteRetry(() =>
+              db.call.updateMany({ where: { recordingId: { in: ids }, campaignId: null }, data: { campaignId } }),
+            )
+          ).count;
+        }
       }
       return changed;
     },
 
     async fillListIdsFromLeads(day) {
       const { start, end } = vicidialDayRange(day);
-      const calls = await prisma.call.findMany({
+      const calls = await db.call.findMany({
         where: { listId: null, leadId: { not: null }, startedAt: { gte: start, lt: end } },
         select: { recordingId: true, leadId: true },
       });
       const leadIds = [...new Set(calls.flatMap((c) => (c.leadId === null ? [] : [c.leadId])))];
       if (leadIds.length === 0) return 0;
-      const leads = await prisma.lead.findMany({
+      const leads = await db.lead.findMany({
         where: { leadId: { in: leadIds }, listId: { not: null } },
         select: { leadId: true, listId: true },
       });
@@ -459,60 +370,52 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
         if (listId) byList.set(listId, [...(byList.get(listId) ?? []), call.recordingId]);
       }
       let changed = 0;
-      for (const [listId, recordingIds] of byList) {
-        changed += (
-          await prisma.call.updateMany({ where: { recordingId: { in: recordingIds }, listId: null }, data: { listId } })
-        ).count;
+      for (const [listId, recordingIds] of [...byList].sort(([a], [b]) => a.localeCompare(b))) {
+        for (const ids of chunks(recordingIds.sort(), ID_CHUNK)) {
+          changed += (
+            await withWriteRetry(() =>
+              db.call.updateMany({ where: { recordingId: { in: ids }, listId: null }, data: { listId } }),
+            )
+          ).count;
+        }
       }
       return changed;
     },
 
     async campaignIds() {
-      const rows = await prisma.campaign.findMany({ select: { campaignId: true }, orderBy: { campaignId: "asc" } });
+      const rows = await db.campaign.findMany({ select: { campaignId: true }, orderBy: { campaignId: "asc" } });
       return rows.map((r) => r.campaignId);
     },
 
     async replaceDispoCounts(day, rows) {
-      const statDate = dayToDbDate(day);
-      await prisma.$transaction([
-        prisma.dispoReportCount.deleteMany({ where: { statDate } }),
-        // No insert for an empty day (nothing to write).
-        ...(rows.length > 0 ? [prisma.dispoReportCount.createMany({ data: rows })] : []),
-      ]);
+      // Upsert first, then remove the rest: if the second step fails, the counts are still
+      // right for every status in the report, and the next run removes the leftovers.
+      await execute(dispoCountStatements(rows));
+      await execute([dispoStaleDeleteStatement(dayToDbDate(day), rows)]);
       return rows.length;
     },
 
     async deleteSnapshotsBefore(before) {
-      return (
-        await prisma.agentStatusSnapshot.deleteMany({
-          where: { takenAt: { lt: before } },
-        })
-      ).count;
+      return (await db.agentStatusSnapshot.deleteMany({ where: { takenAt: { lt: before } } })).count;
     },
 
     async deleteSyncRunsBefore(before) {
-      return (
-        await prisma.syncRun.deleteMany({
-          where: { startedAt: { lt: before } },
-        })
-      ).count;
+      return (await db.syncRun.deleteMany({ where: { startedAt: { lt: before } } })).count;
     },
 
     async startRun(job) {
-      return (
-        await prisma.syncRun.create({ data: { job }, select: { id: true } })
-      ).id;
+      return (await db.syncRun.create({ data: { job }, select: { id: true } })).id;
     },
 
     async finishRun(id, result) {
-      await prisma.syncRun.update({
+      await db.syncRun.update({
         where: { id },
         data: { ...result, finishedAt: new Date() },
       });
     },
 
     async failStaleRuns(startedBefore) {
-      const { count } = await prisma.syncRun.updateMany({
+      const { count } = await db.syncRun.updateMany({
         where: { status: "running", startedAt: { lt: startedBefore } },
         data: {
           status: "failed",
@@ -524,14 +427,14 @@ export function createPrismaStore(prisma: PrismaClient): SyncStore {
     },
 
     async hasRunSince(jobPrefix, since) {
-      const count = await prisma.syncRun.count({
+      const count = await db.syncRun.count({
         where: { job: { startsWith: jobPrefix }, startedAt: { gte: since } },
       });
       return count > 0;
     },
 
     async close() {
-      await prisma.$disconnect();
+      await options.close?.();
     },
   };
 }

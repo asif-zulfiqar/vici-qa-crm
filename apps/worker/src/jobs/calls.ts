@@ -25,8 +25,13 @@ import {
   toCallRows,
   toLeadCallRows,
   toLeadRow,
+  type LeadCallRow,
 } from "../rows";
+import type { OutcomeUpdate } from "../store";
 import { describeError, dialerUnreachable, type DayJob, type JobContext } from "./context";
+
+/** Outcome writes are sent in one batch per this many phones looked up. */
+export const FLUSH_EVERY = 50;
 
 export const syncCalls: DayJob = async (ctx, day) => {
   const problems: string[] = [];
@@ -90,15 +95,36 @@ export async function fillOutcomes(
   let rows = 0;
   let dialerDown = false;
 
+  // Written in batches: one statement per kind for every FLUSH_EVERY phones, not one per call
+  // (each statement is a round trip to the database).
+  let outcomes: OutcomeUpdate[] = [];
+  let missing: string[] = [];
+  let leadCalls: LeadCallRow[] = [];
+  const flush = async () => {
+    if (leadCalls.length > 0) rows += await ctx.store.upsertLeadCalls(leadCalls);
+    if (outcomes.length > 0) {
+      const statusOf = new Map(outcomes.map((o) => [o.recordingId, o.outcome.status]));
+      for (const recordingId of await ctx.store.saveCallOutcomes(outcomes)) {
+        rows++;
+        newStatuses.add(statusOf.get(recordingId)!);
+      }
+    }
+    if (missing.length > 0) rows += await ctx.store.markOutcomesMissing(missing, now);
+    outcomes = [];
+    missing = [];
+    leadCalls = [];
+  };
+
   for (const call of pending) {
     const phone = call.phone!; // pickCallsNeedingOutcome only returns calls with a phone
 
     let log = logs.get(phone);
     if (log === undefined) {
+      if (logs.size > 0 && logs.size % FLUSH_EVERY === 0) await flush();
       try {
         log = await ctx.vici.phoneNumberLog(phone);
         // The phone's call history (lead_calls), whatever the match below finds.
-        rows += await ctx.store.upsertLeadCalls(toLeadCallRows(log));
+        leadCalls.push(...toLeadCallRows(log));
       } catch (error) {
         if (dialerUnreachable(error)) {
           // The dialer is down: stop here and do not use up the calls' tries.
@@ -125,26 +151,23 @@ export async function fillOutcomes(
             { beforeSec: rules.matchBeforeSec, afterSec: rules.matchAfterSec },
           );
     if (match && isFinalStatus(match.callStatus)) {
-      const saved = await ctx.store.saveCallOutcome(
-        call.recordingId,
-        {
+      outcomes.push({
+        recordingId: call.recordingId,
+        outcome: {
           status: match.callStatus,
           listId: match.listId,
           callLengthSec: match.lengthSec,
           hangupReason: match.hangupReason,
         },
-        now,
-      );
-      if (saved) {
-        rows++;
-        newStatuses.add(match.callStatus);
-      }
+        checkedAt: now,
+      });
     } else {
       // No row yet, the call is still live, or the lookup failed: count one try.
-      await ctx.store.markOutcomeMissing(call.recordingId, now);
-      rows++;
+      missing.push(call.recordingId);
     }
   }
+  // Also after a stop: what was found before it is kept.
+  await flush();
 
   rows += await ctx.store.addStatusCodes([...newStatuses]);
   ctx.log.debug(

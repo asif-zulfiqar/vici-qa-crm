@@ -173,17 +173,22 @@ export function createFakeStore(now: () => Date = () => new Date()) {
         .slice(0, limit);
       return { calls, withoutPhone: open.filter((c) => c.phone === null).length };
     },
-    async saveCallOutcome(recordingId, { listId, ...outcome }: CallOutcome, checkedAt) {
-      const call = tables.calls.get(recordingId);
-      if (!call || call.status !== null) return false;
-      tables.calls.set(recordingId, {
-        ...call,
-        ...outcome,
-        // Like the real store: a null listId keeps the one the call has.
-        listId: listId ?? call.listId,
-        outcomeCheckedAt: checkedAt,
-      });
-      return true;
+    async saveCallOutcomes(updates) {
+      const saved: string[] = [];
+      for (const { recordingId, outcome, checkedAt } of updates) {
+        const call = tables.calls.get(recordingId);
+        if (!call || call.status !== null) continue;
+        const { listId, ...rest }: CallOutcome = outcome;
+        tables.calls.set(recordingId, {
+          ...call,
+          ...rest,
+          // Like the real store: a null listId keeps the one the call has.
+          listId: listId ?? call.listId,
+          outcomeCheckedAt: checkedAt,
+        });
+        saved.push(recordingId);
+      }
+      return saved;
     },
     async newRecordingIds(recordingIds) {
       return [...new Set(recordingIds)].filter((id) => !tables.calls.has(id));
@@ -250,15 +255,16 @@ export function createFakeStore(now: () => Date = () => new Date()) {
       }
       return changed;
     },
-    async markOutcomeMissing(recordingId, checkedAt) {
-      const call = tables.calls.get(recordingId);
-      if (call && call.status === null) {
-        tables.calls.set(recordingId, {
-          ...call,
-          outcomeAttempts: call.outcomeAttempts + 1,
-          outcomeCheckedAt: checkedAt,
-        });
+    async markOutcomesMissing(recordingIds, checkedAt) {
+      let changed = 0;
+      for (const recordingId of new Set(recordingIds)) {
+        const call = tables.calls.get(recordingId);
+        if (call && call.status === null) {
+          tables.calls.set(recordingId, { ...call, outcomeAttempts: call.outcomeAttempts + 1, outcomeCheckedAt: checkedAt });
+          changed++;
+        }
       }
+      return changed;
     },
     async addStatusCodes(codes) {
       let count = 0;

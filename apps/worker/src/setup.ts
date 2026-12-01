@@ -18,6 +18,6 @@ export function setupWorker(): { ctx: JobContext; secrets: string[] } {
     // One line per VICIdial request is too much at info level (every 30 s): show it at debug.
     logger: { info: (fields, message) => log.debug(fields, message), warn: (fields, message) => log.warn(fields, message) },
   });
-  const ctx: JobContext = { vici, store: createPrismaStore(prisma), log, now: () => new Date() };
+  const ctx: JobContext = { vici, store: createPrismaStore(prisma, { close: () => prisma.$disconnect() }), log, now: () => new Date() };
   return { ctx, secrets: secretsOf(env) };
 }
