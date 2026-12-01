@@ -94,6 +94,54 @@ Scope: v1 of `docs/owner/final-scope-2026-11-25.pdf` without AI QA. Two parts:
     blob, then save). PDF stays in the browser.
 11. **Sync health:** show the disposition check (ours vs VICIdial per status) and the gaps.
 
+Added on 1 Dec (Part B was built on 29 Nov against the Task 05 types in `@vici/shared`, before
+the Task 05 routes existed; a page whose route is missing shows its error state with the hint
+"The server does not have this data yet" until the route lands). What was built and why:
+
+- **Pages and menu.** Item 3 became two pages and item 9 became two pages, because each part
+  has its own permission: Pauses (`agents.view` / `agents.view_own`), Dispositions
+  (`calls.view`), Results (`transfers.view`) and Callbacks (`callbacks.view`). Agent metrics
+  (with the scatter, shown only with `agents.view`) and Time sheet (`agents.view` / `hr.view`)
+  are pages too. The menu has a new "Reports" group. The agent page is `/agents/:user?day=`
+  (not in the menu, same permissions as Agents). An agent's name links to it on every page.
+- **Tables per bucket.** Each bucket's agent rows come first, then its "Total" (and for agent
+  metrics "Team average") row, buckets in time order. Bucket labels are formatted in the
+  browser from the API's label ("Wed, Nov 25 · 2 PM", "Week of Mon, Nov 23", "Nov 2026"). The
+  hour period allows at most 7 days; the filter bar says so instead of sending the request.
+- **Charts (Recharts).** One validated categorical palette in a fixed order (CSS variables
+  `--series-1..8` in `index.css`, light and dark), never cycled: past 8 keys (e.g. pause codes)
+  the rest fold into "Other". Single measures are one-colour columns; parts of a whole are
+  ranked horizontal bars or stacked bars with a legend. Every chart sits next to a table with
+  the same numbers. Time axes use minutes while the largest value is under 2 hours, else hours.
+  The scatter leaves out agents without calls or logged-in time and lists them under it.
+- **Timeline.** Drawn with plain divs (not Recharts): status bands in the badge colours, one
+  mark per call (as wide as the call, clickable when the user has `calls.view`), hour ticks in
+  US Eastern. Used on the agent page and in the live floor agent drawer.
+- **Live floor alerts.** Banner from `/api/alerts/live` every 30 s; time over the limit counts
+  up between refreshes but not when stale. The beep is two short Web Audio tones (no sound
+  file). No beep on the first load or when the team changes: only for an alert that was not
+  there at the previous refresh. "Sound on" is kept in localStorage (try/catch); when it is on
+  from an earlier visit, the first click or key press on the page unlocks the sound.
+  Clicking a floor row or an alert opens the agent drawer (`?user=`).
+- **Lead history.** A "Lead history" tab in the call drawer. With a lead id it calls
+  `/api/leads/:leadId`; without one (masked) it calls `/api/calls/:recordingId/lead`, so the
+  browser never needs the lead id. A call in the list that has a recording opens that call.
+- **Calls outcome filter.** Now a dropdown from `GET /api/outcome-categories`; inactive
+  categories are listed last as "(inactive)".
+- **CSV (item 10).** CSV buttons ask the API for `format=csv` and download the blob with the
+  token. While a route does not export yet (it answers JSON), the CSV is made in the browser
+  from the loaded rows as before, so the button never breaks. API errors (e.g. too many rows)
+  show next to the buttons. PDF stays in the browser.
+- **Sync health and banner.** Disposition check per day and today's live floor gaps; while the
+  API does not send them the page says so. The banner on every page follows `banner` and
+  `bannerReasons` when present, else the old rule (a failed or late job).
+- **Code splitting.** Pages with charts load on first visit (`React.lazy`), so Recharts is not
+  in the first download. The main bundle is still about 1 MB (Vite warns; not an error).
+- **Checked:** typecheck, lint, build and tests (pure helpers for buckets, pivots, alerts,
+  sound choice, timeline, CSV file names, banner); every page rendered with masked fixture
+  data, and the charts in headless Chrome without console errors. Not checked: real data
+  after login, the beep in a real browser, and API CSV (routes not there yet).
+
 ## Look
 
 Clean and dense, like an operations dashboard: shadcn defaults, a neutral palette, one
