@@ -32,6 +32,7 @@ export const conflict = (message: string) => new HttpError(409, "conflict", mess
 /** The recording server failed. Never says why (no URL, no host): that goes to the log only. */
 export const badGateway = (message = "the recording server did not answer, try again later") =>
   new HttpError(502, "bad_gateway", message);
+export const serviceUnavailable = (message: string) => new HttpError(503, "service_unavailable", message);
 
 type ErrorBody = ApiError;
 

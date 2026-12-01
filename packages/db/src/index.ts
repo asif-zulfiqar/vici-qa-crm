@@ -1,6 +1,10 @@
 export { prisma } from "./client";
 export * from "./generated/prisma/client";
 export {
+  accessFromRow,
+  accessQuery,
+  parseAccessRow,
+  type AccessRow,
   combinePermissions,
   ensureProfile,
   getAccess,

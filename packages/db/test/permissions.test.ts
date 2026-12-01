@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { parseEmailArg } from "../src/admin-promote-args";
 import {
+  accessFromRow,
+  accessQuery,
   combinePermissions,
   ensureProfile,
+  parseAccessRow,
   getAccess,
   getEffectivePermissions,
   ProfileEmailTaken,
@@ -15,9 +18,22 @@ type FakeProfile = {
   overrides: { permissionKey: string; granted: boolean }[];
 };
 
-/** A stand-in for the database: returns one stored profile, no real connection. */
+/** A stand-in for the database: the access query answers one stored profile, no real connection. */
 function fakeDb(profile: FakeProfile | null): PermissionsDb {
-  return { profile: { findUnique: async () => profile } } as unknown as PermissionsDb;
+  const row = profile && {
+    id: USER_ID,
+    email: "user@example.test",
+    fullName: null,
+    vicidialUser: null,
+    team: null,
+    active: profile.active,
+    mustChangePassword: false,
+    roleKey: "role",
+    roleName: "Role",
+    rolePermissions: profile.role.permissions.map((p) => p.permissionKey),
+    overrides: profile.overrides,
+  };
+  return { $queryRaw: async () => (row ? [row] : []) } as unknown as PermissionsDb;
 }
 
 const USER_ID = "00000000-0000-0000-0000-000000000001";
@@ -79,18 +95,25 @@ describe("getEffectivePermissions", () => {
 
 describe("getAccess", () => {
   it("returns the profile and the permissions together", async () => {
+    const asked: unknown[] = [];
     const db = {
-      profile: {
-        findUnique: async () => ({
-          id: USER_ID,
-          email: "lead@example.test",
-          fullName: "Team Lead",
-          vicidialUser: null,
-          team: "agents",
-          active: true,
-          role: { key: "team_lead", name: "Team lead", permissions: [{ permissionKey: "calls.view" }] },
-          overrides: [],
-        }),
+      $queryRaw: async (query: unknown) => {
+        asked.push(query);
+        return [
+          {
+            id: USER_ID,
+            email: "lead@example.test",
+            fullName: "Team Lead",
+            vicidialUser: null,
+            team: "agents",
+            active: true,
+            mustChangePassword: true,
+            roleKey: "team_lead",
+            roleName: "Team lead",
+            rolePermissions: ["calls.view"],
+            overrides: [],
+          },
+        ];
       },
     } as unknown as PermissionsDb;
     const access = await getAccess(USER_ID, db);
@@ -102,12 +125,48 @@ describe("getAccess", () => {
       vicidialUser: null,
       team: "agents",
       active: true,
+      mustChangePassword: true,
     });
     expect(access?.permissions).toEqual(new Set(["calls.view"]));
+    expect(asked).toHaveLength(1); // ONE query per request
   });
 
-  it("returns null when there is no profile", async () => {
+  it("returns null when there is no profile, and for an id that is not a uuid (no query)", async () => {
     expect(await getAccess(USER_ID, fakeDb(null))).toBeNull();
+    let queries = 0;
+    const db = { $queryRaw: async () => (queries++, []) } as unknown as PermissionsDb;
+    expect(await getAccess("not-a-uuid", db)).toBeNull();
+    expect(queries).toBe(0);
+  });
+
+  it("the query: one statement over profiles, roles, role permissions and overrides; the id is a parameter", () => {
+    const sql = accessQuery(USER_ID);
+    expect(sql.values).toEqual([USER_ID]);
+    expect(sql.text).not.toContain(USER_ID);
+    for (const part of ['FROM "profiles" p JOIN "roles" r', '"must_change_password"', '"role_permissions"', '"user_permission_overrides"', "$1::uuid"])
+      expect(sql.text).toContain(part);
+  });
+
+  it("refuses a row of the wrong shape (database answers are checked too)", () => {
+    const good = {
+      id: USER_ID,
+      email: "a@example.test",
+      fullName: null,
+      vicidialUser: null,
+      team: null,
+      active: true,
+      mustChangePassword: false,
+      roleKey: "agent",
+      roleName: "Agent",
+      rolePermissions: ["agents.view_own"],
+      overrides: [{ permissionKey: "calls.view", granted: true }],
+    };
+    expect(accessFromRow(parseAccessRow(good)).permissions).toEqual(new Set(["agents.view_own", "calls.view"]));
+    // The driver may give a json column as text: both forms work.
+    expect(parseAccessRow({ ...good, rolePermissions: '["agents.view_own"]', overrides: "[]" }).rolePermissions).toEqual(["agents.view_own"]);
+    for (const bad of [null, { ...good, active: "yes" }, { ...good, mustChangePassword: undefined }, { ...good, rolePermissions: "x" }, { ...good, overrides: [{ permissionKey: 1 }] }]) {
+      expect(() => parseAccessRow(bad)).toThrow("unexpected row");
+    }
   });
 });
 

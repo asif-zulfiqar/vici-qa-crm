@@ -162,7 +162,7 @@ values live in `apps/web/.env`. Never commit either file.
 | `DATABASE_URL` | api, worker | Supabase transaction pooler connection (port 6543) |
 | `DIRECT_URL` | Prisma CLI | Supabase direct connection for migrations (port 5432) |
 | `SUPABASE_URL` | api | Supabase project URL; the api checks login tokens with the project's public keys (`/auth/v1/.well-known/jwks.json`) |
-| `SUPABASE_SECRET_KEY` | (not used yet) | Supabase secret key (server only). The api does not load it: each part gets only the secrets it uses |
+| `SUPABASE_SECRET_KEY` | api (optional) | Supabase secret key (server only). Used only to create logins (`POST /api/admin/users`); without it that route answers 503 and the rest of the api runs |
 | `SUPABASE_PUBLISHABLE_KEY` | `dev:token` | Supabase publishable key, for the development login helper |
 | `AUDIO_LINK_SECRET` | api | 64 hex characters that sign the 5-minute audio links (see [Recordings](#recordings)) |
 | `RECORDING_HOSTS` | api | Host name(s) of the recording server, comma-separated; the api fetches recordings only from these |
@@ -189,12 +189,29 @@ Run from the repository root.
 | `npm run sync:once -w @vici/worker` | Runs every sync job once for today, prints a summary and exits |
 | `npm run sync:once -w @vici/worker -- --date=2026-11-24` | The same for a past day (no live floor) |
 | `npm run outcomes:check -w @vici/worker -- --limit=30` | Read only: for calls without a disposition, how far VICIdial's log row is from the recording start (default 100 calls) |
+| `npm run store:check -w @vici/worker` | Runs every bulk database write of the worker twice on the real database inside one transaction, checks there are no duplicates, then rolls back (nothing is saved). Stop the worker first |
 | `npm run probe -w @vici/shared -- --save --date=2026-11-25` | Read only: also saves VICIdial's `call_dispo_report` answer as the parser's test fixture 
 | `npm run admin:promote -w @vici/db -- --email=person@example.com` | Makes that user an admin (they must have logged in once); writes an `audit_log` row |
 | `npm run dev:token -w @vici/api` | Development only: logs in with email and password and prints an access token for curl |
 
 Do not run `sync:once` while the worker is running: two processes means twice the load on the
 dialer.
+
+### Filling past days (backfill)
+
+`sync:once --date=YYYY-MM-DD` fills one past day: agent totals, every recording and its
+outcome, the lead history and leads of its calls (no limit per run here), callbacks and
+transfers, and VICIdial's disposition counts. What it cannot fill: the live-floor readings
+(VICIdial keeps no history of them), so for a day the worker was not running there are no pause
+codes, time in DISPO, first / last seen, status bands, hourly values or call campaigns. Stop the
+worker, then one command per day, for example 26-29 Nov:
+
+```bash
+npm run sync:once -w @vici/worker -- --date=2026-11-26
+npm run sync:once -w @vici/worker -- --date=2026-11-27
+npm run sync:once -w @vici/worker -- --date=2026-11-28
+npm run sync:once -w @vici/worker -- --date=2026-11-29
+```
 
 A new user who logs in gets the role `pending` (no access) until an admin gives them a role. The
 first admin is made with `admin:promote` in a terminal, never over HTTP. The token printed by
@@ -215,6 +232,10 @@ first admin is made with `admin:promote` in a terminal, never over HTTP. The tok
   roles, and never puts back a permission an admin removed.
 - The seed also adds the default outcome categories (only when there are none) and the default
   status mappings (only for statuses without a mapping).
+- An admin can create a user (`POST /api/admin/users`, needs `SUPABASE_SECRET_KEY`): the login is
+  made in Supabase, already confirmed, with a temporary password shown once. `/api/me` then
+  says `mustChangePassword: true`; the dashboard asks for a new password and calls
+  `POST /api/me/password-changed`.
 - Admin routes (`/api/admin/...`): users and overrides (`users.manage`), outcome categories,
   status names and status mappings (`outcomes.manage`), settings (`settings.manage`). Every
   change writes an `audit_log` row in the same transaction. Nobody can deactivate themselves

@@ -54,6 +54,13 @@ function createFakeAdminDb(tables: Tables): AdminDb {
       if (change.roleKey !== undefined && !tables.roles.has(change.roleKey)) throw new Error("fake: no such role");
       Object.assign(row, change);
     },
+    async createProfile({ roleKey, ...profile }) {
+      if (!tables.roles.has(roleKey)) throw new Error("fake: no such role");
+      // Like the unique keys of the real table.
+      if (tables.profiles.has(profile.id) || [...tables.profiles.values()].some((p) => p.email === profile.email))
+        throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
+      tables.profiles.set(profile.id, { ...profile, roleKey, active: true, createdAt: new Date() });
+    },
     async permissionExists(key) {
       return tables.permissions.has(key);
     },

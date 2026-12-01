@@ -9,6 +9,7 @@ import { createTokenVerifier } from "./auth/token";
 import { loadEnv, type ApiEnv } from "./env";
 import { createAccessService } from "./services/access";
 import { createPrismaAdminStore } from "./services/admin-store";
+import { createSupabaseAuthAdmin } from "./services/auth-admin";
 import { createPrismaReadStore } from "./services/read-store";
 import { createPrismaRecordingStore, fetchRecording } from "./services/recordings";
 
@@ -34,6 +35,10 @@ const { app } = createApp({
     fetch: fetchRecording,
   },
   admin: createPrismaAdminStore(prisma),
+  // The secret key goes to this service only.
+  authAdmin: env.SUPABASE_SECRET_KEY
+    ? createSupabaseAuthAdmin({ supabaseUrl: env.SUPABASE_URL, secretKey: env.SUPABASE_SECRET_KEY })
+    : null,
   logger,
 });
 

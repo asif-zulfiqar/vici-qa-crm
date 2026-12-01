@@ -60,6 +60,22 @@ current Supabase docs if they differ, and tell me what changed.
 The API does **not** need `SUPABASE_SECRET_KEY` for this task. Do not load it in the API
 (least privilege: a part of the system gets only the secrets it uses).
 
+**Changed on 1 Dec (owner's decision):** the api may load `SUPABASE_SECRET_KEY`, OPTIONAL and only
+for `POST /api/admin/users` (`services/auth-admin.ts`, the key in the `apikey` header as the
+Supabase docs say for secret keys). Without it that route answers 503 `service_unavailable`;
+the rest of the api runs. New migration `20261202120000_must_change_password`:
+`profiles.must_change_password` (default false), true for users created there, shown in
+`/api/me`, cleared by `POST /api/me/password-changed` (audit row `user.password_changed`).
+If saving the profile fails, the new Supabase login is deleted again.
+
+**Changed on 1 Dec (speed, measured on the running api: /api/me ~3 s, sync health ~5 s):**
+pg closed idle connections after 10 s and a new one costs ~2 s from Pakistan, so the pool now
+keeps them 5 minutes (`packages/db/src/client.ts`). The access check is ONE query
+(`accessQuery` in `packages/db/src/permissions.ts`, was three). Sync health reads the last run
+and last success of every job with two `DISTINCT ON` queries and runs its 7 queries at once
+(was 2 per job plus 6, one after another); the live floor needs 2 rounds (was 3). A test counts
+the database calls per route (`apps/api/test/query-budget.test.ts`).
+
 ## New users and the first admin
 
 How people get an account (sign up themselves or added by an admin) is decided later with the

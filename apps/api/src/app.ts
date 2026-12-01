@@ -35,6 +35,7 @@ import { outcomeCategoryRoutes } from "./routes/outcome-categories";
 import { syncRoutes } from "./routes/sync";
 import type { AccessService } from "./services/access";
 import type { AdminStore } from "./services/admin-store";
+import type { AuthAdmin } from "./services/auth-admin";
 import type { ReadStore } from "./services/read-store";
 
 export type AppDeps = {
@@ -46,6 +47,8 @@ export type AppDeps = {
   audio: AudioDeps;
   /** Database reads and writes of the admin routes. */
   admin: AdminStore;
+  /** Supabase Auth admin (creating logins); null when SUPABASE_SECRET_KEY is not set. */
+  authAdmin?: AuthAdmin | null;
   logger: Logger;
   /** The clock (tests pass a fixed time). */
   now?: () => Date;
@@ -83,7 +86,7 @@ export function createApp(deps: AppDeps): { app: express.Express; routes: RouteI
 
   // Everything else under /api needs a login and names its permission.
   const { router, r, routes } = createProtectedRoutes();
-  meRoutes(r);
+  meRoutes(r, deps.admin);
   liveFloorRoutes(r, data);
   agentRoutes(r, data);
   callRoutes(r, data);
@@ -95,7 +98,7 @@ export function createApp(deps: AppDeps): { app: express.Express; routes: RouteI
   callbackRoutes(r, data);
   audioLinkRoutes(r, data, deps.audio);
   syncRoutes(r, data);
-  adminUserRoutes(r, deps.admin);
+  adminUserRoutes(r, deps.admin, deps.authAdmin ?? null);
   adminOutcomeRoutes(r, deps.admin);
   adminSettingRoutes(r, deps.admin);
 

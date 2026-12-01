@@ -46,7 +46,8 @@ A request that answers **200 with an empty list** is not an error: see "Empty pa
 | 413 | `payload_too_large` | Request body over 100 kb | No normal request is that big: look for a bug that sends a whole list | `apps/api/src/app.ts` (`express.json` limit), `apps/api/src/http/errors.ts` |
 | 429 | `too_many_requests` | More than 300 requests in a minute from one IP | A page that refreshes in a loop (look at the Network tab: the same request again and again) | `apps/api/src/app.ts` (`rateLimit`) |
 | 500 | `internal` | A bug or the database is unreachable | Take `requestId` and find its line in the api log (section 3). The response never has details, by design | the file named in the log's stack trace |
-| 502 | `bad_gateway` | Only on `/api/audio/...`: the recording server failed | The api log line `recording not streamed` has a `reason` (section 3) | `apps/api/src/routes/audio.ts`, `apps/api/src/lib/recording-fetch.ts`, `apps/api/src/services/recordings.ts` |
+| 502 | `bad_gateway` | On `/api/audio/...`: the recording server failed. On `POST /api/admin/users`: Supabase Auth did not create the login (the api log line `Supabase did not create the login` has the status and Supabase's error code) | The api log line `recording not streamed` has a `reason` (section 3) | `apps/api/src/routes/audio.ts`, `apps/api/src/lib/recording-fetch.ts`, `apps/api/src/services/recordings.ts`; `apps/api/src/routes/admin-users.ts` |
+| 503 | `service_unavailable` | A feature not set up on this server: creating users without `SUPABASE_SECRET_KEY` | Put the secret key in the root `.env` and restart the api | `apps/api/src/env.ts`, `apps/api/src/services/auth-admin.ts` |
 
 ### Empty page (200, but no rows)
 
@@ -103,6 +104,7 @@ One line per event, fields as `key=value`:
 | `vicidial request failed, retrying` | A network error or HTTP 5xx; tried again after 1 s and 2 s before it fails |
 | `previous run still going, tick skipped` | A job took longer than its interval; harmless now and then |
 | `tick crashed` | A bug in a job outside its own error handling: read the error |
+| A write error that says `deadlock detected` or `could not serialize` | Two jobs wrote the same rows at once; every bulk write is retried once by itself (`apps/worker/src/write-retry.ts`). Seen again and again: look at what else writes those rows |
 | `marked runs of a stopped worker as failed` | At start: runs left `running` by a worker that was stopped mid-run |
 | `could not save the run result` | The database was unreachable at the end of a run |
 
@@ -163,7 +165,7 @@ from sync_runs group by job order by job;
 | Job intervals | `packages/shared/src/sync-jobs.ts` (`syncJobIntervalsMs`, used by worker and api) |
 | Other limits (outcome lookups, retention, nightly hour) | `apps/worker/src/config.ts` |
 | Schedule and overlap guard | `apps/worker/src/schedule.ts`, `apps/worker/src/scheduler.ts` |
-| Database writes | `apps/worker/src/store.ts` |
+| Database writes | `apps/worker/src/store.ts`; the bulk SQL in `apps/worker/src/store-sql.ts` and `bulk-sql.ts` (check them on the real database with `npm run store:check -w @vici/worker`) |
 
 ## 6. Who owns what
 

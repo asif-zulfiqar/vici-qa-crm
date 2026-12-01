@@ -88,6 +88,10 @@ codes, DISPO) are filtered by the campaign itself.
   users who see every team; in `perAgent` it is `vicidialUser: ""`.
 - `/api/alerts/live`: READY and CLOSER both count as waiting.
 - `/api/live-floor/agents/:user`: `today` comes from today's `agent_daily_stats`.
+
+**Changed on 1 Dec:** `statusStartKnown` on `LiveFloorAgent` and `LiveAlert`: false when the
+current status may have started earlier than `secondsInStatus` (the readings start after a gap
+of more than 2 minutes, or the look-back runs out), so the dashboard shows "38:01+".
 - Metrics read at most 200,000 calls per request (more -> 400, choose a smaller range).
 
 `contacts` = calls whose outcome category is not one of: No answer, Voicemail, Ringing,

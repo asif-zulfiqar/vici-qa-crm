@@ -1,6 +1,7 @@
 // The environment values the api needs, checked with zod at start.
-// Errors name the variables, never their values. The api does not load SUPABASE_SECRET_KEY:
-// a part of the system gets only the secrets it uses.
+// Errors name the variables, never their values. SUPABASE_SECRET_KEY is optional and goes only
+// to the user-creation service (services/auth-admin.ts); without it POST /api/admin/users
+// answers 503 and the rest of the api runs.
 import { z } from "zod";
 import { parseHostList, parseHostMap } from "./lib/recording-fetch";
 
@@ -21,6 +22,12 @@ const schema = z.object({
     ctx.addIssue({ code: "custom", message: "must be one or more host names, comma-separated" });
     return z.NEVER;
   }),
+  /** Optional, server only: Supabase secret key for creating logins. "" counts as not set. */
+  SUPABASE_SECRET_KEY: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value.trim() === "" ? undefined : value.trim()))
+    .refine((value) => value === undefined || /^\S{20,}$/.test(value), "must be the secret key (one word, 20+ characters)"),
   /** Optional "<ip>=<name>,...": the stored URL's raw IP -> the name on the certificate. */
   RECORDING_HOST_MAP: z
     .string()

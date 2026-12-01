@@ -130,6 +130,14 @@ export function createFakeStore(data: FakeData = emptyData()): ReadStore {
     async lastRun(job) {
       return runsOf(job)[0] ?? null;
     },
+    async latestRuns(jobs, status) {
+      const out = new Map<string, SyncRunRecord>();
+      for (const job of jobs) {
+        const run = runsOf(job).find((r) => status === undefined || r.status === status);
+        if (run) out.set(job, run);
+      }
+      return out;
+    },
     async lastSuccess(job) {
       return runsOf(job).find((run) => run.status === "success") ?? null;
     },

@@ -92,7 +92,14 @@ describe("env", () => {
       AUDIO_LINK_SECRET: Buffer.from(SECRET_HEX, "hex"),
       RECORDING_HOSTS: new Set(["recordings.example.test"]),
       RECORDING_HOST_MAP: new Map(),
+      SUPABASE_SECRET_KEY: undefined,
     });
+  });
+
+  it("SUPABASE_SECRET_KEY is optional: empty counts as not set; a short value is refused without printing it", () => {
+    expect(loadEnv({ ...base, SUPABASE_SECRET_KEY: "" }).SUPABASE_SECRET_KEY).toBeUndefined();
+    expect(loadEnv({ ...base, SUPABASE_SECRET_KEY: " sb_secret_" + "x".repeat(30) + " " }).SUPABASE_SECRET_KEY).toBe("sb_secret_" + "x".repeat(30));
+    expect(() => loadEnv({ ...base, SUPABASE_SECRET_KEY: "short" })).toThrow("check these variables in the root .env: SUPABASE_SECRET_KEY");
   });
 
   it("reads the recording hosts and the IP -> name map", () => {

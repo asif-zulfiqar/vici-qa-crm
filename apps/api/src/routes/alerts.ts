@@ -50,6 +50,7 @@ export function alertRoutes(r: RouteRegistrar, { store, now }: DataDeps): void {
           status: agent.status,
           pauseCode: agent.pauseCode,
           secondsInStatus: agent.secondsInStatus,
+          statusStartKnown: agent.statusStartKnown,
           limitSec: limits[kind],
         },
       ];

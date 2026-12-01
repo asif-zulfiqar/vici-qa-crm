@@ -15,22 +15,39 @@ const sameState = (a: StatusReading, b: StatusReading) =>
   a.status === b.status && (a.pauseCode || null) === (b.pauseCode || null);
 
 /**
- * Seconds from the start of the agent's current status (and pause code) to their newest
- * reading. Walks back from the newest reading while the status stays the same and readings
- * are close together. Readings of one agent, any order. The real change happened between two
- * readings, so this can be up to one reading interval short.
+ * How long the agent has been in their current status (and pause code), up to their newest
+ * reading. Walks back from the newest reading while the status stays the same and readings are
+ * close together. Readings of one agent, any order.
+ *
+ * `startKnown`: true only when the walk stopped at a reading with ANOTHER status, so the change
+ * happened between two readings (up to one reading interval earlier than shown). False when it
+ * stopped at a gap of more than 2 minutes (worker stopped, or the agent logged out and in), or
+ * ran out of readings (the look-back window, or the first reading we have): the status may have
+ * started earlier, so the dashboard shows "38:01+".
  */
-export function secondsInStatus(readings: readonly StatusReading[], maxGapMs: number = MAX_READING_GAP_MS): number {
+export function statusSince(
+  readings: readonly StatusReading[],
+  maxGapMs: number = MAX_READING_GAP_MS,
+): { seconds: number; startKnown: boolean } {
   const sorted = [...readings].sort((a, b) => b.takenAt.getTime() - a.takenAt.getTime());
   const newest = sorted[0];
-  if (!newest) return 0;
+  if (!newest) return { seconds: 0, startKnown: false };
   let since = newest;
+  let startKnown = false;
   for (const reading of sorted.slice(1)) {
     if (since.takenAt.getTime() - reading.takenAt.getTime() > maxGapMs) break;
-    if (!sameState(reading, newest)) break;
+    if (!sameState(reading, newest)) {
+      startKnown = true;
+      break;
+    }
     since = reading;
   }
-  return Math.round((newest.takenAt.getTime() - since.takenAt.getTime()) / 1000);
+  return { seconds: Math.round((newest.takenAt.getTime() - since.takenAt.getTime()) / 1000), startKnown };
+}
+
+/** The seconds of statusSince. */
+export function secondsInStatus(readings: readonly StatusReading[], maxGapMs: number = MAX_READING_GAP_MS): number {
+  return statusSince(readings, maxGapMs).seconds;
 }
 
 const IN_CALL = new Set(["INCALL", "QUEUE"]);

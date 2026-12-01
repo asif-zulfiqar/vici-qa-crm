@@ -419,7 +419,7 @@ describe("one agent", () => {
       fullName: "Agent Six",
       asOf: "2026-11-25T15:29:30.000Z",
       stale: false,
-      agent: { vicidialUser: "1006", status: "DISPO", secondsInStatus: 210 },
+      agent: { vicidialUser: "1006", status: "DISPO", secondsInStatus: 210, statusStartKnown: false },
       today: { calls: 3, loggedInSec: 2000, talkSec: 300, pauseSec: 1000, waitSec: 500, dispoSec: 150, deadSec: 50 },
     });
     expect(body.bands.at(-1)).toMatchObject({ status: "DISPO", seconds: 210 });
@@ -498,7 +498,8 @@ describe("GET /api/alerts/live", () => {
       asOf: "2026-11-25T15:29:30.000Z",
       stale: false,
       alerts: [
-        { vicidialUser: "1006", fullName: "Agent Six", userGroup: "beta", kind: "dispo", status: "DISPO", pauseCode: null, secondsInStatus: 210, limitSec: 120 },
+        // The reading before 15:26:00 is 55 minutes earlier: the DISPO may have started before.
+        { vicidialUser: "1006", fullName: "Agent Six", userGroup: "beta", kind: "dispo", status: "DISPO", pauseCode: null, secondsInStatus: 210, statusStartKnown: false, limitSec: 120 },
       ],
       limits: { pause: 900, wait: 600, dispo: 120 },
     });

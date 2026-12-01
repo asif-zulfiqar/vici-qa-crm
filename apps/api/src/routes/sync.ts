@@ -27,7 +27,7 @@ import { isLate } from "../lib/sync-lateness";
 import { iso, isoOrNull, pageFields, pageWindow, text } from "../lib/query";
 import type { RouteRegistrar } from "../http/route";
 import { parseInput } from "../http/validate";
-import type { ReadStore, SyncRunRecord } from "../services/read-store";
+import type { DispoCountRecord, SyncRunRecord } from "../services/read-store";
 import type { DataDeps } from "./data-deps";
 
 const runsQuery = z.object({
@@ -42,43 +42,50 @@ const presentRun = (run: SyncRunRecord): SyncRun => ({
   finishedAt: isoOrNull(run.finishedAt),
 });
 
-/** VICIdial's counts vs ours for one Eastern day. */
-async function dispoCheckFor(store: ReadStore, day: string, statusNames: Map<string, string | null>) {
-  const { start, end } = vicidialDayRange(day);
-  const [counts, ours] = await Promise.all([store.dispoCounts(day, day), store.callStatusCounts(start, end)]);
-  let vicidial: Map<string, number> | null = null;
-  if (counts.length > 0) {
-    vicidial = new Map();
-    for (const row of counts) vicidial.set(row.status, (vicidial.get(row.status) ?? 0) + row.count); // all campaigns
-  }
-  return dispoCheckDay(day, vicidial, ours, statusNames);
+/** VICIdial's counts of one day, summed over every campaign; null when it has none for the day. */
+function vicidialCounts(rows: DispoCountRecord[], day: string): Map<string, number> | null {
+  const ofDay = rows.filter((row) => row.statDate === day);
+  if (ofDay.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const row of ofDay) counts.set(row.status, (counts.get(row.status) ?? 0) + row.count);
+  return counts;
 }
 
 export function syncRoutes(r: RouteRegistrar, { store, now }: DataDeps): void {
   r.get("/sync/health", "sync.view", async (_req, res) => {
     const at = now();
-    const jobs = await Promise.all(
-      SYNC_JOB_NAMES.map(async (job) => {
-        const [lastRun, lastSuccess] = await Promise.all([store.lastRun(job), store.lastSuccess(job)]);
-        const lastSuccessAt = lastSuccess ? (lastSuccess.finishedAt ?? lastSuccess.startedAt) : null;
-        const intervalMs = syncJobIntervalsMs[job];
-        return {
-          job,
-          intervalMs,
-          lastRun: lastRun ? presentRun(lastRun) : null,
-          lastSuccessAt: isoOrNull(lastSuccessAt),
-          late: isLate(lastSuccessAt, intervalMs, at),
-        };
-      }),
-    );
-
     const today = toVicidialDate(at);
-    const statusNames = await store.statusNames();
-    const dispoCheck = await Promise.all(
-      [today, previousVicidialDate(today)].map((day) => dispoCheckFor(store, day, statusNames)),
-    );
+    const yesterday = previousVicidialDate(today);
     const dayStart = vicidialDayRange(today).start;
-    const gaps = snapshotGaps(await store.runStarts("live-floor", "success", dayStart), dayStart, at);
+    // Every query at once (7 queries, one round trip of waiting), not one after another.
+    const [lastRuns, lastSuccesses, statusNames, counts, oursToday, oursYesterday, runStarts] = await Promise.all([
+      store.latestRuns(SYNC_JOB_NAMES),
+      store.latestRuns(SYNC_JOB_NAMES, "success"),
+      store.statusNames(),
+      store.dispoCounts(yesterday, today),
+      store.callStatusCounts(dayStart, vicidialDayRange(today).end),
+      store.callStatusCounts(vicidialDayRange(yesterday).start, dayStart),
+      store.runStarts("live-floor", "success", dayStart),
+    ]);
+
+    const jobs = SYNC_JOB_NAMES.map((job) => {
+      const lastRun = lastRuns.get(job) ?? null;
+      const lastSuccess = lastSuccesses.get(job) ?? null;
+      const lastSuccessAt = lastSuccess ? (lastSuccess.finishedAt ?? lastSuccess.startedAt) : null;
+      const intervalMs = syncJobIntervalsMs[job];
+      return {
+        job,
+        intervalMs,
+        lastRun: lastRun ? presentRun(lastRun) : null,
+        lastSuccessAt: isoOrNull(lastSuccessAt),
+        late: isLate(lastSuccessAt, intervalMs, at),
+      };
+    });
+    const dispoCheck = [
+      dispoCheckDay(today, vicidialCounts(counts, today), oursToday, statusNames),
+      dispoCheckDay(yesterday, vicidialCounts(counts, yesterday), oursYesterday, statusNames),
+    ];
+    const gaps = snapshotGaps(runStarts, dayStart, at);
     const liveFloor = jobs.find((j) => j.job === "live-floor");
     const reasons = bannerReasons({
       lateJobs: jobs.filter((j) => j.late).map((j) => j.job),

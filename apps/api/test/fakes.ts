@@ -50,6 +50,7 @@ type ProfileRow = {
   vicidialUser: string | null;
   team: string | null;
   active: boolean;
+  mustChangePassword: boolean;
   createdAt: Date;
 };
 
@@ -105,6 +106,8 @@ export function createFakeDb() {
     /** "userId permissionKey" -> when and by whom an override was set. */
     overrideMeta: new Map<string, { createdAt: Date; createdBy: string | null }>(),
     upserts: 0,
+    /** How many access queries ran (one per api request). */
+    accessQueries: 0,
     // Admin tables.
     permissions: new Map<string, string>(Object.entries(PERMISSIONS)),
     categories: [] as FakeCategory[],
@@ -125,6 +128,7 @@ export function createFakeDb() {
       vicidialUser: null,
       team: null,
       active: true,
+      mustChangePassword: false,
       createdAt: CREATED_AT,
       ...row,
     });
@@ -146,6 +150,28 @@ export function createFakeDb() {
   };
 
   const db = {
+    /** The one access query of @vici/db getAccess: its only parameter is the user id. */
+    async $queryRaw(query: { values: unknown[] }) {
+      tables.accessQueries++;
+      const row = tables.profiles.get(String(query.values[0]));
+      if (!row) return [];
+      const full = fullProfile(row);
+      return [
+        {
+          id: row.id,
+          email: row.email,
+          fullName: row.fullName,
+          vicidialUser: row.vicidialUser,
+          team: row.team,
+          active: row.active,
+          mustChangePassword: row.mustChangePassword,
+          roleKey: row.roleKey,
+          roleName: full.role.name,
+          rolePermissions: full.role.permissions.map((p) => p.permissionKey),
+          overrides: full.overrides,
+        },
+      ];
+    },
     profile: {
       async findUnique(args: { where: { id: string } }) {
         const row = tables.profiles.get(args.where.id);

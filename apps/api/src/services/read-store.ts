@@ -4,7 +4,7 @@
 //
 // `users: string[] | null` limits a query to those VICIdial users; null = no limit. The caller
 // works it out from the user's scope and filters (services/scope.ts).
-import type { Prisma, PrismaClient } from "@vici/db";
+import { Prisma, type PrismaClient } from "@vici/db";
 import type { OutcomeCategoryOption, SyncRunStatus } from "@vici/shared";
 import type { OutcomeCondition, OutcomeMapping } from "../lib/resolve-outcome";
 
@@ -169,6 +169,11 @@ export interface ReadStore {
   outcomeCategories(): Promise<OutcomeCategoryOption[]>;
   statusNames(): Promise<Map<string, string | null>>;
   lastRun(job: string): Promise<SyncRunRecord | null>;
+  /**
+   * The newest run of each job (only successful runs with status "success"), in ONE query.
+   * Jobs without a run are missing from the map.
+   */
+  latestRuns(jobs: readonly string[], status?: "success"): Promise<Map<string, SyncRunRecord>>;
   lastSuccess(job: string): Promise<SyncRunRecord | null>;
   /** Newest first. */
   syncRuns(filter: { job?: string | undefined; status?: SyncRunStatus | undefined }, window: Window): Promise<Found<SyncRunRecord>>;
@@ -274,6 +279,43 @@ const LEAD_SELECT = {
   lastLocalCallTime: true,
   entryDate: true,
 } satisfies Prisma.LeadSelect;
+
+const SYNC_STATUSES = new Set(["running", "success", "failed"]);
+
+/** A timestamp from a raw query: a Date, or ISO text if the driver gives text. */
+const asDate = (value: unknown): Date | null | undefined => {
+  if (value === null) return null;
+  if (value instanceof Date) return value;
+  if (typeof value === "string") {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? undefined : date;
+  }
+  return undefined;
+};
+
+/** Checks a raw sync_runs row (database answers are checked too). */
+export function parseSyncRunRow(row: unknown): SyncRunRecord {
+  const raw = row as Record<string, unknown> | null;
+  const r: Record<string, unknown> | null =
+    raw && typeof raw === "object"
+      ? { ...raw, startedAt: asDate(raw.startedAt), finishedAt: asDate(raw.finishedAt), id: Number(raw.id), rowsWritten: Number(raw.rowsWritten) }
+      : null;
+  const textOrNull = (v: unknown) => v === null || typeof v === "string";
+  const ok =
+    r !== null &&
+    typeof r === "object" &&
+    Number.isInteger(r.id) &&
+    typeof r.job === "string" &&
+    r.startedAt instanceof Date &&
+    (r.finishedAt === null || r.finishedAt instanceof Date) &&
+    typeof r.status === "string" &&
+    SYNC_STATUSES.has(r.status) &&
+    Number.isInteger(r.rowsWritten) &&
+    textOrNull(r.error) &&
+    textOrNull(r.notes);
+  if (!ok) throw new Error("sync_runs query returned an unexpected row");
+  return r as unknown as SyncRunRecord;
+}
 
 export function createPrismaReadStore(db: PrismaClient): ReadStore {
   return {
@@ -524,6 +566,20 @@ export function createPrismaReadStore(db: PrismaClient): ReadStore {
         orderBy: { startedAt: "asc" },
       });
       return rows.map((row) => row.startedAt);
+    },
+
+    async latestRuns(jobs, status) {
+      if (jobs.length === 0) return new Map();
+      // DISTINCT ON keeps the first row per job in the ORDER BY: the newest. The (job, started_at)
+      // index makes it cheap; Prisma's own `distinct` would read every run into memory.
+      const rows = await db.$queryRaw<unknown[]>(Prisma.sql`
+        SELECT DISTINCT ON ("job") "id", "job", "started_at" AS "startedAt", "finished_at" AS "finishedAt",
+               "status"::text AS "status", "rows_written" AS "rowsWritten", "error", "notes"
+        FROM "sync_runs"
+        WHERE "job" IN (${Prisma.join(jobs.map((job) => Prisma.sql`${job}::text`))})
+          ${status ? Prisma.sql`AND "status" = 'success'` : Prisma.empty}
+        ORDER BY "job", "started_at" DESC, "id" DESC`);
+      return new Map(rows.map(parseSyncRunRow).map((run) => [run.job, run]));
     },
 
     async syncRuns({ job, status }, { skip, take }) {

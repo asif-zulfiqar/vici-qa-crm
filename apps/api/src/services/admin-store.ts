@@ -24,6 +24,7 @@ export type ProfileState = {
   vicidialUser: string | null;
   team: string | null;
   active: boolean;
+  mustChangePassword: boolean;
   createdAt: Date;
   overrides: OverrideRecord[];
 };
@@ -34,6 +35,18 @@ export type ProfileChange = {
   vicidialUser?: string | null;
   team?: string | null;
   active?: boolean;
+  mustChangePassword?: boolean;
+};
+
+/** A new profile for a login just created in Supabase Auth (`id` = its user id). Active. */
+export type NewProfile = {
+  id: string;
+  email: string;
+  fullName: string | null;
+  roleKey: string;
+  vicidialUser: string | null;
+  team: string | null;
+  mustChangePassword: boolean;
 };
 
 export type RoleRecord = {
@@ -74,6 +87,7 @@ export interface AdminDb {
   profiles(): Promise<ProfileState[]>;
   role(key: string): Promise<{ key: string; name: string; permissions: string[] } | null>;
   updateProfile(id: string, change: ProfileChange): Promise<void>;
+  createProfile(profile: NewProfile): Promise<void>;
   permissionExists(key: string): Promise<boolean>;
   setOverride(userId: string, permissionKey: string, granted: boolean, createdBy: string): Promise<void>;
   /** false when there was no such override. */
@@ -167,6 +181,7 @@ function createAdminDb(db: Prisma.TransactionClient): AdminDb {
           vicidialUser: true,
           team: true,
           active: true,
+          mustChangePassword: true,
           createdAt: true,
           role: { select: { key: true, name: true, permissions: { select: { permissionKey: true } } } },
           overrides: {
@@ -197,6 +212,10 @@ function createAdminDb(db: Prisma.TransactionClient): AdminDb {
         where: { id },
         data: { ...fields, ...(roleKey !== undefined ? { role: { connect: { key: roleKey } } } : {}) },
       });
+    },
+
+    async createProfile({ roleKey, ...profile }) {
+      await db.profile.create({ data: { ...profile, active: true, role: { connect: { key: roleKey } } } });
     },
 
     async permissionExists(key) {

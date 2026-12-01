@@ -54,7 +54,7 @@ describe("admin permissions", () => {
   it("every admin route needs its permission (403 without it)", async () => {
     const { routes, send } = await setup();
     const adminRoutes = routes.filter((r) => r.path.startsWith("/admin/"));
-    expect(adminRoutes).toHaveLength(15);
+    expect(adminRoutes).toHaveLength(16); // incl. POST /admin/users
     for (const route of adminRoutes) {
       const path = route.path.replace(/:[A-Za-z]+/g, "x");
       const method = route.method.toUpperCase() as Method;
@@ -87,6 +87,7 @@ describe("admin: users", () => {
       vicidialUser: "1004",
       team: null,
       active: true,
+      mustChangePassword: false,
       createdAt: "2026-11-20T12:00:00.000Z",
       overrides: [{ permissionKey: "calls.view", granted: true, createdAt: "2026-11-20T12:00:00.000Z", createdBy: null }],
       permissions: ["agents.view_own", "calls.view"],

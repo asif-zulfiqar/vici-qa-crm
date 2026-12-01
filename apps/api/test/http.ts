@@ -1,7 +1,12 @@
 // Runs an Express app on a free port for one test and calls it with Node's built-in fetch.
 import type { AddressInfo } from "node:net";
 import type { Express } from "express";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
+
+// The first test of a file starts a server and loads Express, pino and helmet. On a slow,
+// busy machine (vitest runs files in parallel) that alone took up to ~5 s, the default limit,
+// so tests failed by chance. 20 s for every test that uses this helper.
+vi.setConfig({ testTimeout: 20_000 });
 
 const open: { close: () => Promise<void> }[] = [];
 

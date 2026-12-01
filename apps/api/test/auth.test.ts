@@ -54,6 +54,7 @@ describe("GET /api/me", () => {
       vicidialUser: null,
       team: null,
       active: true,
+      mustChangePassword: false,
       permissions: ["calls.view", "outcomes.manage", "settings.manage", "sync.view", "users.manage"],
     });
   });
@@ -124,6 +125,7 @@ describe("route permissions", () => {
           vicidialUser: null,
           team: null,
           active: true,
+          mustChangePassword: false,
         },
         permissions,
       };

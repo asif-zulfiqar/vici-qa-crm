@@ -23,8 +23,10 @@ export type ApiErrorCode =
   | "payload_too_large"
   | "too_many_requests"
   | "internal"
-  /** The recording server did not answer as expected (audio stream). */
-  | "bad_gateway";
+  /** The recording server (or Supabase Auth) did not answer as expected. */
+  | "bad_gateway"
+  /** A feature that is not set up on this server (e.g. creating users without SUPABASE_SECRET_KEY). */
+  | "service_unavailable";
 
 /** Every error response. `issues` only on 400 (where and what, never the value). */
 export type ApiError = {
@@ -56,9 +58,17 @@ export type MeResponse = {
   vicidialUser: string | null;
   team: string | null;
   active: boolean;
+  /**
+   * true: the user logged in with a temporary password from an admin. Show only the "choose a
+   * new password" page; after supabase.auth.updateUser succeeds, call POST /api/me/password-changed.
+   */
+  mustChangePassword: boolean;
   /** Sorted permission keys, e.g. "calls.view". For hiding menus; the api checks every route. */
   permissions: string[];
 };
+
+/** POST /api/me/password-changed (any logged-in user, no body): clears mustChangePassword. Answers MeResponse. */
+export type PasswordChangedResponse = MeResponse;
 
 // ---------------------------------------------------------------------------
 // Live floor (R5, R6)
@@ -80,6 +90,11 @@ export type LiveFloorAgent = {
   callsToday: number | null;
   /** Seconds in this status (and pause code) at `asOf`. Count up from there between refreshes. */
   secondsInStatus: number;
+  /**
+   * false: the status may have started earlier than `secondsInStatus` says (the readings start
+   * after a gap, or the look-back ends), so show it as at least that long ("38:01+").
+   */
+  statusStartKnown: boolean;
 };
 
 /** GET /api/live-floor?team= */
@@ -263,6 +278,8 @@ export type AdminUser = {
   vicidialUser: string | null;
   team: string | null;
   active: boolean;
+  /** Still on the temporary password from the admin. */
+  mustChangePassword: boolean;
   createdAt: string;
   overrides: AdminOverride[];
   /** Effective permissions (role + grants - removals; none when inactive), sorted. */
@@ -285,6 +302,22 @@ export type AdminRole = {
   permissions: string[];
   userCount: number;
 };
+
+/** POST /api/admin/users (users.manage): body. email is stored in lower case. */
+export type AdminCreateUserRequest = {
+  email: string;
+  roleKey: string;
+  fullName?: string | null;
+  team?: string | null;
+  vicidialUser?: string | null;
+};
+
+/**
+ * POST /api/admin/users answers 201 with the new user and a temporary password. Show the
+ * password ONCE (it is never stored or sent again); the user must change it at first login.
+ * 409: the email already has a login. 503 `service_unavailable`: user creation is not set up.
+ */
+export type AdminCreateUserResponse = { user: AdminUser; temporaryPassword: string };
 
 /** GET /api/admin/roles (by name) */
 export type AdminRolesResponse = { items: AdminRole[] };
@@ -632,6 +665,8 @@ export type LiveAlert = AgentRef & {
   status: string;
   pauseCode: string | null;
   secondsInStatus: number;
+  /** As in LiveFloorAgent: false = at least `secondsInStatus` ("38:01+"). */
+  statusStartKnown: boolean;
   limitSec: number;
 };
 

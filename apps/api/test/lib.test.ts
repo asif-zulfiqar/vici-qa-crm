@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Access } from "@vici/db";
 import { agentScope, agentStatsScope, intersectUsers } from "../src/lib/agent-scope";
 import { totalsPerAgent } from "../src/lib/agent-totals";
-import { floorSummary, isStale, liveFloorAsOf, secondsInStatus, type StatusReading } from "../src/lib/live-floor";
+import { floorSummary, isStale, liveFloorAsOf, secondsInStatus, statusSince, type StatusReading } from "../src/lib/live-floor";
 import { maskPhone, presentContact } from "../src/lib/mask";
 import { addDayRange, checkDayRange, dayRangeFields } from "../src/lib/query";
 import { createOutcomeResolver, outcomeConditions, resolveOutcome, type OutcomeMapping } from "../src/lib/resolve-outcome";
@@ -43,6 +43,39 @@ describe("secondsInStatus", () => {
     expect(secondsInStatus([reading("15:00:00", "READY")])).toBe(0);
     expect(secondsInStatus([])).toBe(0);
     expect(secondsInStatus([reading("15:01:00", "READY"), reading("15:00:00", "READY"), reading("15:00:30", "READY")])).toBe(60);
+  });
+});
+
+describe("statusSince: is the start of the status known?", () => {
+  it("known when an earlier reading had another status", () => {
+    expect(statusSince([reading("15:00:00", "READY"), reading("15:00:30", "INCALL"), reading("15:01:00", "INCALL")])).toEqual({
+      seconds: 30,
+      startKnown: true,
+    });
+  });
+
+  it("not known when the status starts right after a gap of more than 2 minutes (shown as e.g. 38:01+)", () => {
+    // PAUSED since 14:30:00 as far as we know; the reading before is 30 minutes earlier, so the
+    // pause may have started anywhere in that gap.
+    expect(statusSince([reading("14:00:00", "READY"), reading("14:30:00", "PAUSED"), reading("14:30:30", "PAUSED")])).toEqual({
+      seconds: 30,
+      startKnown: false,
+    });
+    // Even when the status before the gap was the same.
+    expect(statusSince([reading("14:00:00", "PAUSED"), reading("14:30:00", "PAUSED")])).toEqual({ seconds: 0, startKnown: false });
+  });
+
+  it("not known when the readings run out (first reading we have, or the look-back window)", () => {
+    expect(statusSince([reading("15:00:00", "PAUSED"), reading("15:00:30", "PAUSED")])).toEqual({ seconds: 30, startKnown: false });
+    expect(statusSince([reading("15:00:00", "PAUSED")])).toEqual({ seconds: 0, startKnown: false });
+    expect(statusSince([])).toEqual({ seconds: 0, startKnown: false });
+  });
+
+  it("a new pause code is a new status (known start)", () => {
+    expect(statusSince([reading("15:00:00", "PAUSED", "LOGIN"), reading("15:00:30", "PAUSED", "BREAK")])).toEqual({
+      seconds: 0,
+      startKnown: true,
+    });
   });
 });
 
@@ -137,6 +170,7 @@ function access(permissions: string[], profile: { team?: string; vicidialUser?: 
       vicidialUser: profile.vicidialUser ?? null,
       team: profile.team ?? null,
       active: true,
+      mustChangePassword: false,
     },
     permissions: new Set(permissions),
   };
