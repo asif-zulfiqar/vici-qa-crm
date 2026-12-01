@@ -19,7 +19,7 @@ import { useMetrics } from "@/hooks/use-metrics";
 import { SERIES } from "@/lib/chart";
 import { describeFilters, type FilterField } from "@/lib/filters";
 import { formatBucket, formatShare, inUnit, metricTableRows, shortBucket, timeUnit, utilisationByAgent } from "@/lib/metrics";
-import { metricColumns, metricRowClass, metricRowKey } from "./metric-columns";
+import { metricColumns, metricRowTone, metricRowKey } from "./metric-columns";
 import { TalkScatter } from "./talk-scatter";
 
 const FIELDS: readonly FilterField[] = ["dates", "period", "agent", "team", "campaign"];
@@ -128,7 +128,6 @@ export function MetricsPage() {
           <ChartCard
             title="Utilisation per agent"
             description="Share of logged-in time over the whole range."
-            legend={UTILISATION.map((s) => ({ label: s.label, colour: s.colour }))}
             isEmpty={Boolean(data) && utilisation.length === 0}
             emptyText="No logged-in time for these filters."
             updating={updating}
@@ -140,7 +139,7 @@ export function MetricsPage() {
             columns={columns}
             rows={rows}
             rowKey={metricRowKey}
-            rowClassName={metricRowClass}
+            rowTone={metricRowTone}
             isLoading={query.isPending}
             empty="No agent metrics for these filters. The sync fills them every 5 minutes."
             caption="Agent metrics per agent per bucket, with totals and team average"

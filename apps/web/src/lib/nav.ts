@@ -59,6 +59,11 @@ export function firstAllowedPath(permissions: readonly string[]): string | null 
   return visibleNav(permissions)[0]?.path ?? null;
 }
 
+/** The menu item a path belongs to ("/agents/1004" -> Agents), for the menu and the top bar. */
+export function activeNavItem(pathname: string): NavItem | null {
+  return NAV_ITEMS.find((item) => pathname === item.path || pathname.startsWith(`${item.path}/`)) ?? null;
+}
+
 /** Link to one agent's page, optionally on a day ("/agents/1004?day=2026-11-25"). */
 export function agentPath(vicidialUser: string, day?: string): string {
   const base = `/agents/${encodeURIComponent(vicidialUser)}`;

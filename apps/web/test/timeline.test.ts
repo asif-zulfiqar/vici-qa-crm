@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colourSlots, SERIES, SERIES_OTHER } from "../src/lib/chart";
+import { colourSlots, SERIES, SERIES_OTHER, shortLabel } from "../src/lib/chart";
 import { hourTicks, positionPct, spanPct, timelineWindow } from "../src/lib/timeline";
 
 const H = 3_600_000;
@@ -63,5 +63,13 @@ describe("colourSlots", () => {
     expect(nine.shown).toHaveLength(7);
     expect(nine.folded).toEqual(["h", "i"]);
     expect(nine.colour("i")).toBe(SERIES_OTHER);
+  });
+});
+
+describe("shortLabel", () => {
+  it("keeps short labels and cuts long ones with an ellipsis", () => {
+    expect(shortLabel("1004", 14)).toBe("1004");
+    expect(shortLabel("1010 · Test agent with a long name", 14)).toBe("1010 · Test a…");
+    expect(shortLabel("abcdef", 6)).toBe("abcdef");
   });
 });

@@ -126,7 +126,7 @@ export function LeadHistory({ call, onOpenCall }: { call: CallItem; onOpenCall: 
       )}
 
       <section className="grid gap-1">
-        <h3 className="text-sm font-medium">Callback</h3>
+        <h3 className="type-section-title">Callback</h3>
         {data.callback ? (
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
             <Field label="Callback time">{formatStamp(data.callback.callbackAt)}</Field>
@@ -140,7 +140,7 @@ export function LeadHistory({ call, onOpenCall }: { call: CallItem; onOpenCall: 
       </section>
 
       <section className="grid gap-2">
-        <h3 className="text-sm font-medium">
+        <h3 className="type-section-title">
           Calls to this lead <span className="font-normal text-muted-foreground">({data.calls.length})</span>
         </h3>
         <DataTable
@@ -151,7 +151,8 @@ export function LeadHistory({ call, onOpenCall }: { call: CallItem; onOpenCall: 
           onRowClick={(c) => {
             if (c.recordingId) onOpenCall(c.recordingId);
           }}
-          rowClassName={(c) => (c.recordingId === call.recordingId ? "bg-muted/60" : c.recordingId ? undefined : "cursor-default")}
+          isSelected={(c) => c.recordingId === call.recordingId}
+          rowClassName={(c) => (c.recordingId ? undefined : "cursor-default")}
           caption="Every call to this lead, newest first"
         />
         <p className="text-xs text-muted-foreground">Click a call with a recording to open it.</p>

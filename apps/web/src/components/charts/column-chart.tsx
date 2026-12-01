@@ -1,8 +1,10 @@
 // One measure per bucket as columns (calls per hour, talk per day, agents logged in per day).
 // One series: one colour and no legend (the card title names it). Thin columns, rounded on top.
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AXIS, GRID, hoveredDatum, SERIES, TICK } from "@/lib/chart";
-import { ChartTooltip } from "./chart-tooltip";
+// shadcn chart: ChartContainer gives the colours (--color-value) and the axis/grid styling.
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+import { SERIES } from "@/lib/chart";
+import { TooltipValueRow } from "./chart-tooltip";
 
 export type ColumnDatum = { key: string; label: string; title: string; value: number };
 
@@ -11,7 +13,7 @@ export function ColumnChart({
   valueLabel,
   formatValue,
   formatTick = (v) => v.toLocaleString("en-US"),
-  height = 200,
+  height = 220,
   allowDecimals = false,
 }: {
   data: readonly ColumnDatum[];
@@ -22,41 +24,30 @@ export function ColumnChart({
   height?: number;
   allowDecimals?: boolean;
 }) {
-  const colour = SERIES[0];
+  const config = { value: { label: valueLabel, color: SERIES[0] } } satisfies ChartConfig;
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={[...data]} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-        <CartesianGrid vertical={false} stroke={GRID} />
-        <XAxis
-          dataKey="label"
-          tick={TICK}
-          tickLine={false}
-          axisLine={{ stroke: AXIS }}
-          interval="preserveStartEnd"
-          minTickGap={12}
-        />
+    <ChartContainer config={config} className="aspect-auto w-full" style={{ height }}>
+      <BarChart accessibilityLayer data={[...data]} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" minTickGap={16} />
         <YAxis
-          tick={TICK}
           tickLine={false}
           axisLine={false}
           width={56}
           allowDecimals={allowDecimals}
           tickFormatter={(v: number) => formatTick(v)}
         />
-        <Tooltip
-          cursor={{ fill: "var(--muted)", opacity: 0.6 }}
+        <ChartTooltip
           isAnimationActive={false}
-          content={({ active, payload }) => {
-            const d = hoveredDatum<ColumnDatum>(active, payload);
-            return (
-              <ChartTooltip
-                content={d ? { title: d.title, rows: [{ label: valueLabel, value: formatValue(d.value), colour }] } : null}
-              />
-            );
-          }}
+          content={
+            <ChartTooltipContent
+              labelFormatter={(_, payload) => (payload[0]?.payload as ColumnDatum | undefined)?.title}
+              formatter={(value) => <TooltipValueRow label={valueLabel} value={formatValue(Number(value))} colour="var(--color-value)" />}
+            />
+          }
         />
-        <Bar dataKey="value" name={valueLabel} fill={colour} radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+        <Bar dataKey="value" fill="var(--color-value)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
       </BarChart>
-    </ResponsiveContainer>
+    </ChartContainer>
   );
 }

@@ -31,7 +31,7 @@ const RUNS_PAGE_SIZE = 50;
 function LongText({ text, tone }: { text: string | null; tone?: "error" }) {
   if (!text) return <span className="text-muted-foreground">—</span>;
   return (
-    <span title={text} className={`line-clamp-2 max-w-80 text-xs break-words ${tone === "error" ? "text-destructive" : ""}`}>
+    <span title={text} className={`line-clamp-2 min-w-48 max-w-80 text-xs break-words whitespace-normal ${tone === "error" ? "text-destructive" : ""}`}>
       {text}
     </span>
   );
@@ -186,7 +186,7 @@ export function SyncHealthPage() {
             rows={jobs}
             rowKey={(j) => j.job}
             isLoading={health.isPending}
-            rowClassName={(j) => (j.late || j.lastRun?.status === "failed" ? "bg-rose-50/60 dark:bg-rose-950/20" : undefined)}
+            rowTone={(j) => (j.late || j.lastRun?.status === "failed" ? "problem" : undefined)}
             empty="No jobs."
             caption="Sync jobs"
           />

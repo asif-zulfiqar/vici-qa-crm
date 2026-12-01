@@ -82,8 +82,6 @@
     --series-7: #6250d6;
     --series-8: #e34948;
     --series-other: #a3a29c;
-    --chart-grid: #e1e0d9;
-    --chart-axis: #898781;
     --radius: 0.625rem;
     --sidebar: oklch(0.985 0 0);
     --sidebar-foreground: oklch(0.145 0 0);
@@ -128,8 +126,6 @@
     --series-7: #9085e9;
     --series-8: #e66767;
     --series-other: #6b6a65;
-    --chart-grid: #2c2c2a;
-    --chart-axis: #898781;
     --sidebar: oklch(0.205 0 0);
     --sidebar-foreground: oklch(0.985 0 0);
     --sidebar-primary: oklch(0.66 0.16 262);
@@ -150,4 +146,64 @@
   html {
     @apply font-sans;
     }
+}
+/*
+ * Design tokens of the dashboard (Task 07). One type scale, used through these utilities:
+ *   type-page-title     the page's own title (h1)
+ *   type-section-title  a card or section title (h2 / h3)
+ *   type-label          small grey label above a value or a group
+ * Body text is text-sm, small text is text-xs. Spacing: gap-4 between blocks of a page,
+ * gap-3 inside a card, p-4 card padding. Radius: --radius (rounded-lg / rounded-xl on cards).
+ * Numbers line up with tabular figures (tables do this for every cell).
+ */
+@utility type-page-title {
+  @apply text-xl font-semibold tracking-tight;
+}
+@utility type-section-title {
+  @apply text-sm font-semibold;
+}
+@utility type-label {
+  @apply text-xs font-medium text-muted-foreground;
+}
+
+@layer base {
+  /* Digits in a column line up, and counting clocks do not jump. */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+ * DataTable rows (src/components/data-table.tsx). A row's tint lives in --row-tint, so the
+ * sticky first column (phones) can paint the same tint over its opaque card background.
+ * Later rules win: hover, then the row's tone, then the selected row.
+ */
+@layer components {
+  [data-slot="data-table"] tbody tr {
+    background-color: var(--row-tint, transparent);
+  }
+  [data-slot="data-table"] tbody tr:hover {
+    --row-tint: color-mix(in oklab, var(--muted) 70%, transparent);
+  }
+  [data-slot="data-table"] tbody tr[data-tone="total"] {
+    --row-tint: color-mix(in oklab, var(--muted) 80%, transparent);
+    font-weight: 500;
+  }
+  [data-slot="data-table"] tbody tr[data-tone="average"] {
+    --row-tint: color-mix(in oklab, var(--muted) 35%, transparent);
+    color: var(--muted-foreground);
+  }
+  [data-slot="data-table"] tbody tr[data-tone="problem"] {
+    --row-tint: color-mix(in oklab, var(--destructive) 8%, transparent);
+  }
+  [data-slot="data-table"] tbody tr[data-tone="muted"] {
+    color: var(--muted-foreground);
+  }
+  [data-slot="data-table"] tbody tr[data-selected] {
+    --row-tint: color-mix(in oklab, var(--primary) 10%, transparent);
+  }
+  [data-slot="data-table"] [data-sticky-cell] {
+    background-color: var(--card);
+    background-image: linear-gradient(var(--row-tint, transparent), var(--row-tint, transparent));
+  }
 }

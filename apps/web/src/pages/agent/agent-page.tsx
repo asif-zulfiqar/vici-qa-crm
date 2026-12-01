@@ -9,13 +9,14 @@ import type { AgentTimelineResponse, MetricsAgentsResponse, TimelineCall } from 
 import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { OutcomeBadge } from "@/components/badges";
 import { DataTable } from "@/components/data-table";
+import { DayPicker } from "@/components/day-picker";
 import { ExportButtons } from "@/components/export-buttons";
 import { PageHeader } from "@/components/page-header";
 import { ErrorState, Spinner } from "@/components/page-state";
+import { StatCard, StatGrid } from "@/components/stat-card";
 import { StatusTimeline } from "@/components/status-timeline";
 import { TimeCell } from "@/components/time-cell";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { agentLabel } from "@/hooks/use-agents";
 import { useCan } from "@/hooks/use-can";
 import { api } from "@/lib/api";
@@ -29,15 +30,6 @@ import { metricColumns, metricRowKey } from "../metrics/metric-columns";
 
 /** A plausible VICIdial user id (letters, digits and _ . @ -, at most 40); anything else is not looked up. */
 const isAgentId = (value: string | undefined): value is string => typeof value === "string" && /^[A-Za-z0-9_.@-]{1,40}$/.test(value);
-
-function Tile({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border bg-card px-4 py-3">
-      <div className="text-xs font-medium text-muted-foreground">{label}</div>
-      <div className="text-2xl font-semibold">{value}</div>
-    </div>
-  );
-}
 
 export function AgentPage() {
   const { user } = useParams();
@@ -120,20 +112,11 @@ export function AgentPage() {
           title={`Agent ${name}`}
           description={`${formatDay(day)} (US Eastern)${timeline.isFetching && timeline.data ? " · updating…" : ""}`}
           actions={
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               <Button variant="outline" size="icon-sm" aria-label="Day before" onClick={() => setDay(addDays(day, -1))}>
                 <ChevronLeft />
               </Button>
-              <Input
-                type="date"
-                aria-label="Day"
-                className="w-38"
-                value={day}
-                max={today}
-                onChange={(e) => {
-                  if (isDay(e.target.value)) setDay(e.target.value);
-                }}
-              />
+              <DayPicker day={day} today={today} onChange={setDay} className="w-40" />
               <Button
                 variant="outline"
                 size="icon-sm"
@@ -153,8 +136,8 @@ export function AgentPage() {
         />
       </div>
 
-      <section className="grid gap-3 rounded-lg border bg-card p-4">
-        <h2 className="text-sm font-semibold">Timeline</h2>
+      <section className="grid gap-3 rounded-xl border bg-card p-4 shadow-xs">
+        <h2 className="type-section-title">Timeline</h2>
         {timeline.isPending && <Spinner />}
         {timeline.isError && (
           <ErrorState error={timeline.error} title="Could not load the timeline" onRetry={() => void timeline.refetch()} />
@@ -169,21 +152,27 @@ export function AgentPage() {
       </section>
 
       <section className="grid gap-3">
-        <h2 className="text-base font-semibold">Day totals</h2>
+        <h2 className="type-section-title">Day totals</h2>
         {daily.isError && <ErrorState error={daily.error} title="Could not load the day totals" onRetry={() => void daily.refetch()} />}
         {daily.isPending && <Spinner />}
         {daily.data &&
           (dayTotal ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-              <Tile label="Calls" value={dayTotal.calls.toLocaleString("en-US")} />
-              <Tile label="Numbers dialed" value={dayTotal.numbersDialed.toLocaleString("en-US")} />
-              <Tile label="Logged in" value={formatDuration(dayTotal.loggedInSec)} />
-              <Tile label="Talk" value={formatDuration(dayTotal.talkSec)} />
-              <Tile label="Pause" value={formatDuration(dayTotal.pauseSec)} />
-              <Tile label="Wait" value={formatDuration(dayTotal.waitSec)} />
-              <Tile label="Talk / call" value={formatLength(dayTotal.talkPerCallSec)} />
-              <Tile label="Talk share" value={formatShare(dayTotal.talkShare)} />
-            </div>
+            <StatGrid>
+              <StatCard
+                label="Calls"
+                value={dayTotal.calls.toLocaleString("en-US")}
+                context={`${dayTotal.numbersDialed.toLocaleString("en-US")} numbers dialed`}
+                trend={(hourRows ?? []).filter((r) => r.kind === "agent").map((r) => r.calls)}
+                trendLabel="Calls per hour"
+              />
+              <StatCard label="Logged in" value={formatDuration(dayTotal.loggedInSec)} context={`wait ${formatDuration(dayTotal.waitSec)}`} />
+              <StatCard
+                label="Talk"
+                value={formatDuration(dayTotal.talkSec)}
+                context={`${formatShare(dayTotal.talkShare)} of logged in · ${formatLength(dayTotal.talkPerCallSec)} per call`}
+              />
+              <StatCard label="Pause" value={formatDuration(dayTotal.pauseSec)} context={`${formatShare(dayTotal.pauseShare)} of logged in`} />
+            </StatGrid>
           ) : (
             <p className="text-sm text-muted-foreground">No stats for this agent on this day.</p>
           ))}
@@ -191,7 +180,7 @@ export function AgentPage() {
 
       <section className="grid gap-2">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <h2 className="text-base font-semibold">Per hour</h2>
+          <h2 className="type-section-title">Per hour</h2>
           <ExportButtons<MetricTableRow>
             title={`Agent ${name} per hour`}
             fileBase={`agent-${user}-hours`}
@@ -217,7 +206,7 @@ export function AgentPage() {
 
       <section className="grid gap-2">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <h2 className="text-base font-semibold">
+          <h2 className="type-section-title">
             Calls <span className="font-normal text-muted-foreground">({calls.length})</span>
           </h2>
           <ExportButtons
@@ -236,7 +225,7 @@ export function AgentPage() {
             rowKey={(c) => c.recordingId}
             empty="No calls on this day."
             onRowClick={canOpenCalls ? (c) => setCall(c.recordingId) : undefined}
-            rowClassName={(c) => (c.recordingId === openCall ? "bg-muted/60" : undefined)}
+            isSelected={(c) => c.recordingId === openCall}
             caption="The agent's calls on this day"
           />
         )}

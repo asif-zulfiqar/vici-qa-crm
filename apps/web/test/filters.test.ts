@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeFilterCount,
   applyFilters,
   describeFilters,
   filtersToApiQuery,
@@ -116,5 +117,20 @@ describe("filtersToApiQuery and describeFilters", () => {
       "Wed, Nov 25 – Fri, Nov 27 (ET) · Agent 1004 · Campaign MAIN · Min length 60 s",
     );
     expect(describeFilters({ ...f, to: f.from, agent: "" }, ["dates", "agent"])).toBe("Wed, Nov 25 (ET) · All agents");
+  });
+});
+
+describe("activeFilterCount", () => {
+  const base: Filters = { from: TODAY, to: TODAY, period: "day", agent: "", team: "", campaign: "" };
+
+  it("is 0 for the default view", () => {
+    expect(activeFilterCount(base, TODAY, ["dates", "period", "agent", "team", "campaign"])).toBe(0);
+  });
+
+  it("counts only the fields the page shows", () => {
+    const changed: Filters = { ...base, from: "2026-11-20", period: "hour", agent: "1004", campaign: "MAIN" };
+    expect(activeFilterCount(changed, TODAY, ["dates", "period", "agent", "team", "campaign"])).toBe(4);
+    expect(activeFilterCount(changed, TODAY, ["team"])).toBe(0);
+    expect(activeFilterCount(changed, TODAY, ["dates", "agent"])).toBe(2);
   });
 });

@@ -124,7 +124,6 @@ export function PausesPage() {
           <ChartCard
             title="Pause time per agent"
             description={`${chart.unit.label} per pause code over the whole range.`}
-            legend={chart.series.map((s) => ({ label: s.label, colour: s.colour }))}
             isEmpty={Boolean(data) && chart.bars.length === 0}
             emptyText="No pause time for these filters."
             updating={updating}
@@ -140,7 +139,7 @@ export function PausesPage() {
             columns={columns}
             rows={rows}
             rowKey={(r) => `${r.bucket}|${r.kind}|${r.vicidialUser}`}
-            rowClassName={(r) => (r.kind === "total" ? "bg-muted/50 font-medium hover:bg-muted/50" : undefined)}
+            rowTone={(r) => (r.kind === "total" ? "total" : undefined)}
             isLoading={query.isPending}
             empty="No pause time for these filters."
             caption="Pause time per pause code per agent"

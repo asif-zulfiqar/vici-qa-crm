@@ -158,7 +158,7 @@ export function AdminStatusesPage() {
             isLoading={categories.isPending}
             empty='No categories yet. Add your first one with "New category".'
             onRowClick={(c) => setPageParams({ category: String(c.id) }, { keepPage: true })}
-            rowClassName={(c) => (c.active ? undefined : "text-muted-foreground")}
+            rowTone={(c) => (c.active ? undefined : "muted")}
             caption="Outcome categories"
           />
         )}
@@ -167,7 +167,7 @@ export function AdminStatusesPage() {
       <section>
         <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
           <div className="grid gap-1">
-            <h2 className="text-base font-semibold">VICIdial statuses</h2>
+            <h2 className="type-section-title">VICIdial statuses</h2>
             <p className="text-sm text-muted-foreground">
               A status appears here when the sync first sees it. A campaign rule wins over "every campaign".
               {statuses.data && ` ${unmapped.length} of ${statusItems.length} not mapped.`}

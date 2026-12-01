@@ -78,7 +78,7 @@ export function CallsPage() {
   ]);
 
   return (
-    <div className={playing ? "pb-28" : undefined}>
+    <div>
       <PageHeader
         title="Calls"
         description={
@@ -168,7 +168,7 @@ export function CallsPage() {
               )
             }
             onRowClick={(c) => openCall(c.recordingId)}
-            rowClassName={(c) => (c.recordingId === p.call ? "bg-muted/60" : undefined)}
+            isSelected={(c) => c.recordingId === p.call}
             caption="Calls"
           />
           {data && data.total > 0 && (
@@ -183,9 +183,14 @@ export function CallsPage() {
       )}
 
       {playing && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 px-4 py-3 shadow-lg backdrop-blur md:left-56 md:px-6">
-          <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-4 gap-y-2">
-            <div className="min-w-40 text-sm leading-tight">
+        // Sticks to the bottom of the screen inside the page (beside the menu, however wide it is).
+        <div
+          role="region"
+          aria-label="Recording player"
+          className="sticky bottom-3 z-30 mt-4 rounded-xl border bg-background/95 px-3 py-2.5 shadow-lg backdrop-blur supports-backdrop-filter:bg-background/85 sm:px-4"
+        >
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="min-w-0 flex-1 text-sm leading-tight sm:max-w-64 sm:flex-none">
               <div className="font-medium">
                 Agent {playing.vicidialUser} · <span className="tabular-nums">{playing.phone ?? "no phone"}</span>
               </div>
@@ -196,7 +201,7 @@ export function CallsPage() {
               recordingId={playing.recordingId}
               durationSec={playing.durationSec}
               autoStart
-              className="min-w-72 flex-1"
+              className="order-last basis-full sm:order-none sm:min-w-72 sm:flex-1 sm:basis-auto"
             />
             <Button variant="ghost" size="icon-sm" aria-label="Close the player" onClick={() => setPlaying(null)}>
               <X />

@@ -226,7 +226,7 @@ export function CategorySheet({
         if (!next) onClose();
       }}
     >
-      <SheetContent side="right" className="w-full gap-4 overflow-y-auto data-[side=right]:sm:max-w-md">
+      <SheetContent side="right" className="w-full gap-4 overflow-x-hidden overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md">
         <SheetHeader>
           <SheetTitle>{category ? `Category: ${category.name}` : "New outcome category"}</SheetTitle>
           <SheetDescription>

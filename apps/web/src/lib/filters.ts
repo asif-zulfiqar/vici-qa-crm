@@ -73,6 +73,18 @@ export function isFiltered(filters: Filters, today: string): boolean {
   );
 }
 
+/** How many of the page's filters differ from the default view (the number on "Filters"). */
+export function activeFilterCount(filters: Filters, today: string, fields: readonly FilterField[]): number {
+  const changed: Record<FilterField, boolean> = {
+    dates: filters.from !== today || filters.to !== today,
+    period: filters.period !== DEFAULT_PERIOD,
+    agent: filters.agent !== "",
+    team: filters.team !== "",
+    campaign: filters.campaign !== "",
+  };
+  return fields.filter((field) => changed[field]).length;
+}
+
 /** Number of days in the range, both ends included. */
 export function rangeDays(filters: Pick<Filters, "from" | "to">): number {
   return dayDiff(filters.from, filters.to) + 1;

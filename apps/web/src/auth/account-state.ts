@@ -19,6 +19,20 @@ export function accountState(me: Pick<MeResponse, "active" | "role" | "permissio
   return "ready";
 }
 
+/** The screen a logged-in user gets before any page of the app. */
+export type AccountScreen = "app" | "pending" | "change-password";
+
+/**
+ * Deactivated users see the "deactivated" page first. Anyone still on an admin's temporary
+ * password must choose a new one before anything else (also while waiting for a role).
+ */
+export function accountScreen(me: Pick<MeResponse, "active" | "role" | "permissions" | "mustChangePassword">): AccountScreen {
+  const state = accountState(me);
+  if (state === "inactive") return "pending";
+  if (me.mustChangePassword) return "change-password";
+  return state === "ready" ? "app" : "pending";
+}
+
 /**
  * Where to go after login. Only a path inside this app ("/calls?x=1"), never another site
  * ("//evil.example" or "https://..."), so a crafted link cannot send the user away.
@@ -26,6 +40,6 @@ export function accountState(me: Pick<MeResponse, "active" | "role" | "permissio
 export function safeReturnPath(value: unknown): string {
   if (typeof value !== "string") return "/";
   if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return "/";
-  if (value.startsWith("/login") || value.startsWith("/pending")) return "/";
+  if (value.startsWith("/login") || value.startsWith("/pending") || value.startsWith("/change-password")) return "/";
   return value;
 }

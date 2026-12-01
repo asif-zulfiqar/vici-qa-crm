@@ -5,6 +5,21 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>vici-qa-crm</title>
+    <script>
+      // Light or dark before the first paint, so dark mode never flashes white.
+      // Same key and rule as src/lib/theme.ts (change both together).
+      (function () {
+        var choice = null;
+        try {
+          choice = localStorage.getItem("vici-qa-crm.theme");
+        } catch (e) {}
+        var dark =
+          choice === "dark" ||
+          (choice !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", dark);
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

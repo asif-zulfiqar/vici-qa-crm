@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { liveSeconds, minutesOld } from "../src/lib/live";
+import { formatStatusTime, liveSeconds, minutesOld } from "../src/lib/live";
 
 describe("liveSeconds", () => {
   const received = Date.parse("2026-11-25T15:00:00Z");
@@ -22,5 +22,16 @@ describe("minutesOld", () => {
     const now = Date.parse("2026-11-25T15:10:30Z");
     expect(minutesOld("2026-11-25T15:00:00Z", now)).toBe(10);
     expect(minutesOld("2026-11-25T15:10:10Z", now)).toBe(1);
+  });
+});
+
+describe("formatStatusTime", () => {
+  it("adds a + when the start of the status is not known", () => {
+    expect(formatStatusTime(2281, false)).toBe("38:01+");
+    expect(formatStatusTime(2281, true)).toBe("38:01");
+  });
+
+  it("uses h:mm:ss from an hour on", () => {
+    expect(formatStatusTime(3723, false)).toBe("1:02:03+");
   });
 });

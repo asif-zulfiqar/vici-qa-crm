@@ -83,7 +83,13 @@ const itemColumns: Column<CallbackItem>[] = [
 type AgentCount = CallbacksResponse["perAgent"][number];
 
 const agentColumns: Column<AgentCount>[] = [
-  { id: "agent", header: "Agent", cell: (a) => <AgentLink agent={a} />, exportValue: agentLabel },
+  {
+    id: "agent",
+    header: "Agent",
+    // vicidialUser "" = callbacks any agent may take.
+    cell: (a) => (a.vicidialUser ? <AgentLink agent={a} /> : <span className="text-muted-foreground">anyone</span>),
+    exportValue: (a) => (a.vicidialUser ? agentLabel(a) : "anyone"),
+  },
   { id: "missed", header: "Missed", align: "right", cell: (a) => a.missed, exportValue: (a) => a.missed },
   { id: "dueToday", header: "Due today", align: "right", cell: (a) => a.dueToday, exportValue: (a) => a.dueToday },
   { id: "upcoming", header: "Upcoming", align: "right", cell: (a) => a.upcoming, exportValue: (a) => a.upcoming },
@@ -143,12 +149,15 @@ export function CallbacksPage() {
                 onClick={() => setPageParams({ list: state === "missed" ? null : state })}
                 aria-pressed={list === state}
                 className={cn(
-                  "rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/50",
-                  list === state && "ring-2 ring-primary",
+                  "grid gap-1 rounded-xl border bg-card p-4 text-left shadow-xs transition-colors hover:bg-muted/50",
+                  list === state && "border-primary/60 ring-2 ring-primary/30",
+                  state === "missed" && data && data.missed.length > 0 && "[&>div:last-child]:text-destructive",
                 )}
               >
-                <div className="text-xs font-medium text-muted-foreground">{LIST_INFO[state].label}</div>
-                <div className="text-3xl font-semibold">{data ? data[LIST_INFO[state].key].length : "–"}</div>
+                <div className="type-label">{LIST_INFO[state].label}</div>
+                <div className="text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">
+                  {data ? data[LIST_INFO[state].key].length : "–"}
+                </div>
               </button>
             ))}
           </div>
@@ -156,7 +165,7 @@ export function CallbacksPage() {
           <section className="grid gap-2">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="flex items-center gap-3">
-                <h2 className="text-base font-semibold">Callbacks</h2>
+                <h2 className="type-section-title">Callbacks</h2>
                 <Segmented
                   ariaLabel="Which callbacks"
                   value={list}
@@ -177,7 +186,7 @@ export function CallbacksPage() {
 
           <section className="grid gap-2">
             <div className="flex flex-wrap items-end justify-between gap-3">
-              <h2 className="text-base font-semibold">Per agent</h2>
+              <h2 className="type-section-title">Per agent</h2>
               <ExportButtons
                 title="Callbacks per agent"
                 fileBase="callbacks-per-agent"

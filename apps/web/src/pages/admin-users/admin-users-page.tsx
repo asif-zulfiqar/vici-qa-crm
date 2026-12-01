@@ -12,11 +12,13 @@ import { PageHeader } from "@/components/page-header";
 import { ErrorState } from "@/components/page-state";
 import { Input } from "@/components/ui/input";
 import { useAdminPermissions, useAdminRoles, useAdminUsers } from "@/hooks/use-admin";
+import { agentLabel, useAgents } from "@/hooks/use-agents";
 import { useFilters } from "@/hooks/use-filters";
 import { PENDING_ROLE_KEY } from "@/auth/account-state";
 import type { Column } from "@/lib/columns";
 import { formatDateEt, formatStamp } from "@/lib/time";
 import { choiceParam } from "@/lib/url-params";
+import { AddUserDialog } from "./add-user-dialog";
 import { UserSheet } from "./user-sheet";
 
 const columns: Column<AdminUser>[] = [
@@ -25,7 +27,14 @@ const columns: Column<AdminUser>[] = [
     header: "User",
     cell: (u) => (
       <div className="leading-tight">
-        <div className="font-medium">{u.fullName ?? u.email}</div>
+        <div className="flex items-center gap-2">
+          <span className="font-medium">{u.fullName ?? u.email}</span>
+          {u.mustChangePassword && (
+            <FlagBadge tone="paused" title="Still on the temporary password from an admin">
+              temporary password
+            </FlagBadge>
+          )}
+        </div>
         {u.fullName && <div className="text-xs text-muted-foreground">{u.email}</div>}
       </div>
     ),
@@ -87,6 +96,7 @@ export function AdminUsersPage() {
   const permissions = useAdminPermissions();
   const { params, setPageParams } = useFilters();
   const [search, setSearch] = useState("");
+  const { agents, teams } = useAgents();
 
   const roleKeys = (roles.data?.items ?? []).map((r) => r.key);
   const roleFilter = choiceParam(params, "role", roleKeys);
@@ -117,26 +127,36 @@ export function AdminUsersPage() {
             : "Roles and per-user permissions. A change applies on the user's next request."
         }
         actions={
-          <ExportButtons
-            title="Users"
-            fileBase="users"
-            columns={columns}
-            rows={users.data ? rows : undefined}
-            subtitle={[roleName ? `Role ${roleName}` : "All roles", search.trim() ? `Search "${search.trim()}"` : null]
-              .filter(Boolean)
-              .join(" · ")}
-          />
+          <>
+            {roles.data && (
+              <AddUserDialog
+                roles={roles.data.items}
+                teams={teams}
+                agents={agents.map((a) => ({ value: a.vicidialUser, label: agentLabel(a) }))}
+                onOpenUser={(id) => setPageParams({ user: id }, { keepPage: true })}
+              />
+            )}
+            <ExportButtons
+              title="Users"
+              fileBase="users"
+              columns={columns}
+              rows={users.data ? rows : undefined}
+              subtitle={[roleName ? `Role ${roleName}` : "All roles", search.trim() ? `Search "${search.trim()}"` : null]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+          </>
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border bg-card p-3">
+      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border bg-card p-3 shadow-xs">
         <FilterItem label="Search">
           <div className="relative">
             <Search className="pointer-events-none absolute top-2 left-2 size-4 text-muted-foreground" aria-hidden />
             <Input
               aria-label="Search by email or name"
               placeholder="Email or name"
-              className="w-64 pl-8"
+              className="w-full pl-8 sm:w-64"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -171,7 +191,7 @@ export function AdminUsersPage() {
           isLoading={users.isPending || roles.isPending || permissions.isPending}
           empty={all.length === 0 ? "No users yet." : "No user matches."}
           onRowClick={(u) => setPageParams({ user: u.id }, { keepPage: true })}
-          rowClassName={(u) => (u.id === openId ? "bg-muted/60" : undefined)}
+          isSelected={(u) => u.id === openId}
           caption="Users"
         />
       )}

@@ -13,12 +13,13 @@ import { ExportButtons } from "@/components/export-buttons";
 import { FilterBar } from "@/components/filter-bar";
 import { PageHeader } from "@/components/page-header";
 import { ErrorState } from "@/components/page-state";
+import { StatCard, StatGrid } from "@/components/stat-card";
 import { agentLabel } from "@/hooks/use-agents";
 import { useMetrics } from "@/hooks/use-metrics";
 import type { Column } from "@/lib/columns";
 import { describeFilters, type FilterField } from "@/lib/filters";
 import { bucketDay, bucketHeader, formatBucket, formatShare, shortBucket } from "@/lib/metrics";
-import { resultsByAgent, withBucketTotals, type BucketRow } from "@/lib/pivot";
+import { conversion, resultsByAgent, withBucketTotals, type BucketRow } from "@/lib/pivot";
 
 const FIELDS: readonly FilterField[] = ["dates", "period", "agent", "team", "campaign"];
 
@@ -31,6 +32,11 @@ export function ResultsPage() {
   const data = query.data;
   const period = data?.period ?? filters.period;
   const rows = useMemo(() => (data ? withBucketTotals(data.rows, data.totals) : undefined), [data]);
+  const grand = useMemo(() => {
+    if (!data || data.totals.length === 0) return null;
+    const sum = (key: "calls" | "contacts" | "successes") => data.totals.reduce((n, t) => n + t[key], 0);
+    return { calls: sum("calls"), contacts: sum("contacts"), successes: sum("successes") };
+  }, [data]);
 
   const columns = useMemo<Column<Row>[]>(
     () => [
@@ -111,6 +117,22 @@ export function ResultsPage() {
 
       {problem === null && !(query.isError && !data) && (
         <>
+          {grand && (
+            <StatGrid>
+              <StatCard label="Calls" value={grand.calls.toLocaleString("en-US")} context="over the whole range" />
+              <StatCard
+                label="Contacts"
+                value={grand.contacts.toLocaleString("en-US")}
+                context={`${formatShare(grand.calls > 0 ? grand.contacts / grand.calls : null)} of calls`}
+              />
+              <StatCard label="Successes" value={grand.successes.toLocaleString("en-US")} context="outcome marked as success" />
+              <StatCard
+                label="Conversion"
+                value={formatShare(conversion(grand.successes, grand.contacts))}
+                context="successes / contacts"
+              />
+            </StatGrid>
+          )}
           <div className="grid gap-4 lg:grid-cols-2">
             <ChartCard
               title={`Successes per ${period}`}
@@ -134,7 +156,7 @@ export function ResultsPage() {
             columns={columns}
             rows={rows}
             rowKey={(r) => `${r.bucket}|${r.kind}|${r.vicidialUser}`}
-            rowClassName={(r) => (r.kind === "total" ? "bg-muted/50 font-medium hover:bg-muted/50" : undefined)}
+            rowTone={(r) => (r.kind === "total" ? "total" : undefined)}
             isLoading={query.isPending}
             empty="No calls for these filters."
             caption="Successes, contacts and conversion per agent"

@@ -6,7 +6,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { AdminPermissionsResponse, AdminRole, AdminUser, AdminUsersResponse } from "@vici/shared";
 import { useCurrentUser } from "@/auth/auth-context";
 import { FieldStatus, FormRow, InlineTextField, PlainSelect, Segmented } from "@/components/form-field";
-import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { adminKeys } from "@/hooks/use-admin";
@@ -104,32 +103,49 @@ function PermissionRow({
   }
 
   return (
-    <li className="grid gap-1 border-b py-2 last:border-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <li className="grid gap-1.5 py-2.5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <code className="text-xs font-medium">{permission.key}</code>
-            <Badge variant={effective ? "default" : "outline"} className="h-4 px-1.5 text-[10px]">
-              {effective ? "on" : "off"}
-            </Badge>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span
+              className={cn("size-2 shrink-0 rounded-full", effective ? "bg-emerald-500" : "bg-muted-foreground/40")}
+              aria-hidden
+            />
+            <span className="text-sm font-medium">{permission.description}</span>
+            <span className="sr-only">{effective ? "(on)" : "(off)"}</span>
           </div>
-          <p className="text-xs text-muted-foreground">
-            {permission.description} · role {fromRole ? "gives it" : "does not give it"}
+          <p className="pl-4 text-xs text-muted-foreground">
+            <code className="font-mono">{permission.key}</code> ·{" "}
+            <span className={cn(choice !== "role" && "font-medium text-foreground")}>
+              {fromRole ? "from role: on" : "from role: off"}
+            </span>
+            {choice !== "role" && <span> · changed for this user</span>}
           </p>
         </div>
         <Segmented
-          ariaLabel={`Override for ${permission.key}`}
+          ariaLabel={`${permission.key}: role default, granted or removed`}
           value={choice}
           disabled={save.saving}
           onChange={change}
+          className="shrink-0 self-start sm:self-center"
           options={[
-            { value: "role", label: "Role default" },
-            { value: "grant", label: "Granted" },
-            { value: "remove", label: "Removed" },
+            { value: "role", label: "Role default", title: fromRole ? "The role gives it" : "The role does not give it" },
+            {
+              value: "grant",
+              label: "Granted",
+              activeClassName: "aria-pressed:bg-emerald-600 aria-pressed:text-white dark:aria-pressed:bg-emerald-600",
+            },
+            {
+              value: "remove",
+              label: "Removed",
+              activeClassName: "aria-pressed:bg-rose-600 aria-pressed:text-white dark:aria-pressed:bg-rose-600",
+            },
           ]}
         />
       </div>
-      <FieldStatus saving={save.saving} saved={save.saved} error={save.error} field="granted" />
+      <div className="pl-4">
+        <FieldStatus saving={save.saving} saved={save.saved} error={save.error} field="granted" />
+      </div>
     </li>
   );
 }
@@ -219,7 +235,7 @@ export function UserForm({
 
       <section className="grid gap-2">
         <div>
-          <h3 className="text-sm font-medium">Permissions</h3>
+          <h3 className="type-section-title">Permissions</h3>
           <p className="text-xs text-muted-foreground">
             Role default = what the role gives. Granted / Removed change it for this user only.
             {!user.active && " This user is inactive, so every permission is off."}
@@ -227,9 +243,9 @@ export function UserForm({
           </p>
         </div>
         {groups.map(([group, items]) => (
-          <div key={group} className="rounded-lg border px-3">
-            <p className="pt-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{group.replaceAll("_", " ")}</p>
-            <ul>
+          <div key={group} className="rounded-xl border bg-card px-3 shadow-xs">
+            <p className="type-label pt-3 capitalize">{group.replaceAll("_", " ")}</p>
+            <ul className="divide-y">
               {items.map((p) => (
                 <PermissionRow key={p.key} user={user} permission={p} fromRole={rolePermissions.has(p.key)} onApply={applyUser} />
               ))}
@@ -259,11 +275,15 @@ export function UserSheet({
         if (!open) onClose();
       }}
     >
-      <SheetContent side="right" className="w-full gap-4 overflow-y-auto data-[side=right]:sm:max-w-2xl">
+      <SheetContent side="right" className="w-full gap-4 overflow-x-hidden overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-2xl">
         <SheetHeader>
           <SheetTitle className={cn("truncate", !user && "text-muted-foreground")}>{user?.email ?? "User"}</SheetTitle>
           <SheetDescription>
-            {user ? `Account created ${formatStamp(user.createdAt)}. Changes apply on the user's next request.` : ""}
+            {user
+              ? `Account created ${formatStamp(user.createdAt)}. Changes apply on the user's next request.${
+                  user.mustChangePassword ? " Still on the temporary password (must change it at the next login)." : ""
+                }`
+              : ""}
           </SheetDescription>
         </SheetHeader>
         {/* A new key per user: no field keeps another user's state. */}

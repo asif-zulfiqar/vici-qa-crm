@@ -1,13 +1,15 @@
-// The menu: only the pages this user may open (see src/lib/nav.ts).
-import { NavLink } from "react-router";
+// The menu: only the pages this user may open (see src/lib/nav.ts), in the shadcn Sidebar.
+// On a laptop it collapses to icons (button in the top bar, or Ctrl+B / Cmd+B) and keeps that
+// state; on a phone it slides in as a sheet and closes after a click.
+import { NavLink, useLocation } from "react-router";
 import {
   Activity,
-  ChartColumn,
   CalendarClock,
+  ChartColumn,
+  ChartPie,
   ClipboardList,
   Coffee,
   PhoneCall,
-  ChartPie,
   RefreshCw,
   Settings,
   Tags,
@@ -16,9 +18,20 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/auth/auth-context";
-import { NAV_GROUP_LABELS, visibleNav, type NavItem, type PageId } from "@/lib/nav";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { activeNavItem, NAV_GROUP_LABELS, visibleNav, type NavItem, type PageId } from "@/lib/nav";
 
 const ICONS: Record<PageId, LucideIcon> = {
   "live-floor": Activity,
@@ -38,59 +51,69 @@ const ICONS: Record<PageId, LucideIcon> = {
 
 const GROUPS: NavItem["group"][] = ["monitor", "reports", "admin"];
 
-export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
-  const items = visibleNav(useCurrentUser().permissions);
+function Brand() {
   return (
-    <nav aria-label="Main" className="grid gap-5">
-      {GROUPS.map((group) => {
-        const groupItems = items.filter((item) => item.group === group);
-        if (groupItems.length === 0) return null;
-        return (
-          <div key={group} className="grid gap-1">
-            <p className="px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-              {NAV_GROUP_LABELS[group]}
-            </p>
-            <ul className="grid gap-0.5">
-              {groupItems.map((item) => {
-                const Icon = ICONS[item.id];
-                return (
-                  <li key={item.id}>
-                    <NavLink
-                      to={item.path}
-                      onClick={onNavigate}
-                      className={({ isActive }) =>
-                        cn(
-                          "flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors",
-                          isActive
-                            ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                            : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
-                        )
-                      }
-                    >
-                      <Icon className="size-4" aria-hidden />
-                      {item.label}
-                    </NavLink>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        );
-      })}
-    </nav>
+    <div className="flex h-10 items-center gap-2.5 overflow-hidden px-1">
+      <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+        <PhoneCall className="size-4" aria-hidden />
+      </div>
+      <div className="min-w-0 leading-tight group-data-[collapsible=icon]:hidden">
+        <p className="truncate text-sm font-semibold">Leaps Dev</p>
+        <p className="truncate text-xs text-muted-foreground">Dashboard</p>
+      </div>
+    </div>
   );
 }
 
-export function Brand() {
+export function AppSidebar() {
+  const items = visibleNav(useCurrentUser().permissions);
+  const { pathname } = useLocation();
+  const active = activeNavItem(pathname)?.id;
+  const { isMobile, setOpenMobile } = useSidebar();
+
   return (
-    <div className="flex items-center gap-2.5 px-2">
-      <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-        <PhoneCall className="size-4" aria-hidden />
-      </div>
-      <div className="leading-tight">
-        <p className="text-sm font-semibold">Call Center</p>
-        <p className="text-xs text-muted-foreground">Dashboard</p>
-      </div>
-    </div>
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
+        <Brand />
+      </SidebarHeader>
+      <SidebarContent>
+        <nav aria-label="Main">
+          {GROUPS.map((group) => {
+            const groupItems = items.filter((item) => item.group === group);
+            if (groupItems.length === 0) return null;
+            return (
+              <SidebarGroup key={group}>
+                <SidebarGroupLabel>{NAV_GROUP_LABELS[group]}</SidebarGroupLabel>
+                <SidebarMenu>
+                  {groupItems.map((item) => {
+                    const Icon = ICONS[item.id];
+                    return (
+                      <SidebarMenuItem key={item.id}>
+                        <SidebarMenuButton
+                          isActive={item.id === active}
+                          tooltip={item.label}
+                          render={
+                            <NavLink
+                              to={item.path}
+                              onClick={() => {
+                                if (isMobile) setOpenMobile(false);
+                              }}
+                            />
+                          }
+                        >
+                          <Icon aria-hidden />
+                          <span>{item.label}</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroup>
+            );
+          })}
+        </nav>
+      </SidebarContent>
+      <SidebarRail />
+    </Sidebar>
   );
 }

@@ -1,6 +1,6 @@
-// Chart colours and chrome, the same in every chart. The series colours are a validated
-// categorical palette (checked for colour-blind separation on our card surfaces) and live as
-// CSS variables in index.css, so light and dark mode each get their own steps.
+// Chart colours, the same in every chart (axes and grid come from shadcn's ChartContainer).
+// The series colours are a validated categorical palette (checked for colour-blind separation
+// on our card surfaces) and live as CSS variables in index.css, so light and dark mode each get their own steps.
 // Use them in this fixed order and never cycle: past the last slot, fold into "Other".
 
 export const SERIES = [
@@ -15,13 +15,8 @@ export const SERIES = [
 ] as const;
 
 export const SERIES_OTHER = "var(--series-other)";
-export const GRID = "var(--chart-grid)";
-export const AXIS = "var(--chart-axis)";
 /** The card behind charts: the 2px gap between touching marks. */
 export const SURFACE = "var(--card)";
-
-/** Axis ticks: small and muted. */
-export const TICK = { fill: AXIS, fontSize: 11 } as const;
 
 /**
  * Colours for a set of keys (pause codes, ...): with more keys than slots, the first
@@ -36,8 +31,8 @@ export function colourSlots<K>(keys: readonly K[]): { shown: K[]; folded: K[]; c
   return { shown, folded, colour: (key) => SERIES[index.get(key) ?? -1] ?? SERIES_OTHER };
 }
 
-/** The data row under the pointer, from Recharts' tooltip payload. */
-export function hoveredDatum<T>(active: boolean | undefined, payload: readonly { payload?: unknown }[] | undefined): T | null {
-  if (!active || !payload || payload.length === 0) return null;
-  return (payload[0]?.payload as T | undefined) ?? null;
+/** A category label short enough for a chart axis: "1010 · Test agent wi…" (the table has it all). */
+export function shortLabel(text: string, max = 16): string {
+  const chars = [...text];
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join("").trimEnd()}…`;
 }

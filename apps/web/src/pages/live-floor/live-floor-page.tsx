@@ -7,6 +7,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { LiveFloorAgent, LiveFloorResponse } from "@vici/shared";
 import { TriangleAlert } from "lucide-react";
 import { StatusBadge } from "@/components/badges";
+import { StatCard } from "@/components/stat-card";
+import { StatusTime } from "@/components/status-time";
 import { DataTable } from "@/components/data-table";
 import { ExportButtons } from "@/components/export-buttons";
 import { FilterBar } from "@/components/filter-bar";
@@ -19,9 +21,9 @@ import { useNow } from "@/hooks/use-now";
 import { api } from "@/lib/api";
 import type { Column } from "@/lib/columns";
 import { describeFilters } from "@/lib/filters";
-import { liveSeconds, minutesOld } from "@/lib/live";
+import { formatStatusTime, liveSeconds, minutesOld } from "@/lib/live";
 import { TONE_TEXT, type StatusTone } from "@/lib/status";
-import { formatLength, formatTimeEt, formatTimePkt } from "@/lib/time";
+import { formatTimeEt, formatTimePkt } from "@/lib/time";
 import { textParam } from "@/lib/url-params";
 import { cn } from "@/lib/utils";
 import { LiveAgentSheet } from "./live-agent-sheet";
@@ -39,18 +41,65 @@ const TILES: { key: keyof LiveFloorResponse["summary"]; label: string; tone: Sta
 
 function SummaryTiles({ summary }: { summary: LiveFloorResponse["summary"] }) {
   return (
-    <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-      {TILES.map((tile) => (
-        <div key={tile.key} className="rounded-lg border bg-card px-4 py-3">
-          <div className="text-xs font-medium text-muted-foreground" title={tile.hint}>
-            {tile.label}
-          </div>
-          <div className={cn("text-3xl font-semibold tabular-nums", tile.tone && TONE_TEXT[tile.tone])}>
-            {summary[tile.key]}
-          </div>
-        </div>
+    <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+      {TILES.map((tile, index) => (
+        <StatCard
+          key={tile.key}
+          label={tile.label}
+          hint={tile.hint}
+          value={summary[tile.key]}
+          valueClassName={tile.tone ? TONE_TEXT[tile.tone] : undefined}
+          context={tile.key === "loggedIn" ? "agents right now" : summary.loggedIn > 0 ? `${Math.round((summary[tile.key] / summary.loggedIn) * 100)}% of logged in` : tile.hint}
+          className={cn(index === 0 && "col-span-2 sm:col-span-1")}
+        />
       ))}
     </div>
+  );
+}
+
+/** Phones: one card per agent instead of the wide table. */
+function AgentCards({
+  agents,
+  seconds,
+  openUser,
+  onOpen,
+  empty,
+}: {
+  agents: readonly LiveFloorAgent[];
+  seconds: (agent: LiveFloorAgent) => number;
+  openUser: string | null;
+  onOpen: (vicidialUser: string) => void;
+  empty: string;
+}) {
+  if (agents.length === 0)
+    return <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{empty}</p>;
+  return (
+    <ul className="grid grid-cols-1 gap-2" aria-label="Agents logged in now">
+      {agents.map((a) => (
+        <li key={a.vicidialUser}>
+          <button
+            type="button"
+            onClick={() => onOpen(a.vicidialUser)}
+            aria-current={a.vicidialUser === openUser ? "true" : undefined}
+            className="grid w-full grid-cols-1 gap-1.5 rounded-xl border bg-card p-3 text-left shadow-xs transition-colors hover:bg-muted/60 aria-[current=true]:border-primary/40 aria-[current=true]:bg-primary/5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate font-medium">{agentLabel(a)}</span>
+              <StatusBadge status={a.status} />
+            </div>
+            <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+              <span className="min-w-0 truncate">
+                {[a.pauseCode, a.campaignId, a.userGroup].filter(Boolean).join(" · ") || "—"}
+              </span>
+              <span className="shrink-0">
+                <StatusTime plain seconds={seconds(a)} startKnown={a.statusStartKnown} className="font-semibold text-foreground" />
+                {a.callsToday !== null && <span> · {a.callsToday} calls</span>}
+              </span>
+            </div>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -88,8 +137,8 @@ export function LiveFloorPage() {
       id: "time",
       header: "Time in status",
       align: "right",
-      cell: (a) => formatLength(seconds(a)),
-      exportValue: (a) => formatLength(seconds(a)),
+      cell: (a) => <StatusTime seconds={seconds(a)} startKnown={a.statusStartKnown} />,
+      exportValue: (a) => formatStatusTime(seconds(a), a.statusStartKnown),
     },
     {
       id: "calls",
@@ -101,6 +150,7 @@ export function LiveFloorPage() {
   ];
 
   const asOf = data?.asOf ?? null;
+  const emptyText = filters.team ? `Nobody of team ${filters.team} is logged in right now.` : "Nobody is logged in right now.";
 
   return (
     <div>
@@ -162,14 +212,19 @@ export function LiveFloorPage() {
       {data && (
         <>
           <SummaryTiles summary={data.summary} />
+          <div className="md:hidden">
+            <AgentCards agents={data.agents} seconds={seconds} openUser={openUser} onOpen={openAgent} empty={emptyText} />
+          </div>
           <DataTable
+            className="hidden md:block"
             columns={columns}
             rows={data.agents}
             rowKey={(a) => a.vicidialUser}
             onRowClick={(a) => openAgent(a.vicidialUser)}
-            rowClassName={(a) => (a.vicidialUser === openUser ? "bg-muted/60" : undefined)}
-            empty={filters.team ? `Nobody of team ${filters.team} is logged in right now.` : "Nobody is logged in right now."}
+            isSelected={(a) => a.vicidialUser === openUser}
+            empty={emptyText}
             caption="Agents logged in now"
+            scrollY={false}
           />
         </>
       )}

@@ -106,7 +106,7 @@ export function DispositionsPage() {
 
   const updating = query.isFetching && Boolean(data);
   const subtitle = describeFilters(filters, FIELDS);
-  const rowClass = (r: Row) => (r.kind === "total" ? "bg-muted/50 font-medium hover:bg-muted/50" : undefined);
+  const rowTone = (r: Row) => (r.kind === "total" ? ("total" as const) : undefined);
   const rowKey = (r: Row) => `${r.bucket}|${r.kind}|${r.vicidialUser}`;
   const show = problem === null && !(query.isError && !data);
 
@@ -179,12 +179,12 @@ export function DispositionsPage() {
           )}
 
           <section className="grid gap-2">
-            <h2 className="text-base font-semibold">Calls per outcome</h2>
+            <h2 className="type-section-title">Calls per outcome</h2>
             <DataTable
               columns={outcomeColumns}
               rows={rows}
               rowKey={rowKey}
-              rowClassName={rowClass}
+              rowTone={rowTone}
               isLoading={query.isPending}
               empty="No calls for these filters."
               caption="Calls per outcome category per agent, and time in DISPO"
@@ -193,7 +193,7 @@ export function DispositionsPage() {
 
           <section className="grid gap-2">
             <div className="flex flex-wrap items-end justify-between gap-3">
-              <h2 className="text-base font-semibold">Calls per VICIdial status</h2>
+              <h2 className="type-section-title">Calls per VICIdial status</h2>
               <ExportButtons
                 title="Calls per VICIdial status"
                 fileBase="dispositions-status"
@@ -207,7 +207,7 @@ export function DispositionsPage() {
               columns={statusColumns}
               rows={rows}
               rowKey={rowKey}
-              rowClassName={rowClass}
+              rowTone={rowTone}
               isLoading={query.isPending}
               empty="No calls for these filters."
               caption="Calls per VICIdial status per agent"

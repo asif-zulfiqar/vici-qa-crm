@@ -10,6 +10,8 @@ import { DataTable } from "@/components/data-table";
 import { ExportButtons } from "@/components/export-buttons";
 import { FilterBar, FilterItem } from "@/components/filter-bar";
 import { PageHeader } from "@/components/page-header";
+import { Segmented } from "@/components/segmented";
+import { StatCard, StatGrid } from "@/components/stat-card";
 import { ErrorState } from "@/components/page-state";
 import { agentLabel } from "@/hooks/use-agents";
 import { useCan } from "@/hooks/use-can";
@@ -20,12 +22,12 @@ import type { Column } from "@/lib/columns";
 import { describeFilters, filtersToApiQuery, rangeError, type FilterField } from "@/lib/filters";
 import { formatDay, formatDuration } from "@/lib/time";
 import { choiceParam } from "@/lib/url-params";
-import { cn } from "@/lib/utils";
 import { LoggedInChart } from "./logged-in-chart";
 
 const FIELDS: readonly FilterField[] = ["dates", "agent", "team"];
 const VIEWS = ["agents", "days"] as const;
 type View = (typeof VIEWS)[number];
+const VIEW_OPTIONS = VIEWS.map((v) => ({ value: v, label: v === "agents" ? "Per agent" : "Per day" }));
 
 type TotalRow = AgentTimes & { vicidialUser: string; fullName: string | null; days?: number; statDate?: string };
 
@@ -79,6 +81,12 @@ const perDayColumns: Column<AgentDay | TotalRow>[] = [
   ...timeColumns<AgentDay | TotalRow>(),
 ];
 
+const percent = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—");
+
+/** "12 per agent", or with a formatter "0:02:15 per call"; "—" when there is nothing to divide by. */
+const share = (value: number, count: number, unit: string, format: (n: number) => string = (n) => n.toLocaleString("en-US", { maximumFractionDigits: 1 })) =>
+  count > 0 ? `${format(value / count)} ${unit}` : "—";
+
 export function AgentsPage() {
   const { filters, params, setPageParams } = useFilters();
   const view: View = choiceParam(params, "view", VIEWS) || "agents";
@@ -130,23 +138,13 @@ export function AgentsPage() {
 
       <FilterBar fields={FIELDS} extraKeys={["view", "loggedIn"]}>
         <FilterItem label="View">
-          <div role="radiogroup" aria-label="View" className="flex h-8 rounded-lg border p-0.5">
-            {VIEWS.map((v) => (
-              <button
-                key={v}
-                type="button"
-                role="radio"
-                aria-checked={view === v}
-                onClick={() => setPageParams({ view: v === "agents" ? null : v })}
-                className={cn(
-                  "rounded-md px-2.5 text-sm transition-colors",
-                  view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {v === "agents" ? "Per agent" : "Per day"}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            ariaLabel="View"
+            size="default"
+            value={view}
+            options={VIEW_OPTIONS}
+            onChange={(v: View) => setPageParams({ view: v === "agents" ? null : v })}
+          />
         </FilterItem>
       </FilterBar>
 
@@ -154,6 +152,19 @@ export function AgentsPage() {
         <div className="mb-4">
           <ErrorState error={query.error} title="Could not load agent totals" onRetry={() => void query.refetch()} />
         </div>
+      )}
+
+      {problem === null && data && total[0] && (
+        <StatGrid className="mb-4">
+          <StatCard label="Agents" value={data.totals.length} context={`${data.days.length.toLocaleString("en-US")} agent-days`} />
+          <StatCard label="Calls" value={total[0].calls.toLocaleString("en-US")} context={share(total[0].calls, data.totals.length, "per agent")} />
+          <StatCard
+            label="Logged in"
+            value={formatDuration(total[0].loggedInSec)}
+            context={`talk ${percent(total[0].talkSec, total[0].loggedInSec)} · pause ${percent(total[0].pauseSec, total[0].loggedInSec)}`}
+          />
+          <StatCard label="Talk" value={formatDuration(total[0].talkSec)} context={share(total[0].talkSec, total[0].calls, "per call", formatDuration)} />
+        </StatGrid>
       )}
 
       {canSeeAll && problem === null && (

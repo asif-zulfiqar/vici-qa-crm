@@ -2,6 +2,7 @@
 // bucket, then the bucket's total and team average.
 import type { MetricPeriod } from "@vici/shared";
 import { AgentLink } from "@/components/agent-link";
+import type { RowTone } from "@/components/data-table";
 import { agentLabel } from "@/hooks/use-agents";
 import type { Column } from "@/lib/columns";
 import { bucketDay, bucketHeader, formatBucket, formatShare, type MetricTableRow } from "@/lib/metrics";
@@ -90,8 +91,6 @@ export function metricRowKey(r: MetricTableRow): string {
   return `${r.bucket}|${r.kind}|${r.vicidialUser}`;
 }
 
-export function metricRowClass(r: MetricTableRow): string | undefined {
-  if (r.kind === "total") return "bg-muted/50 font-medium hover:bg-muted/50";
-  if (r.kind === "average") return "bg-muted/20 text-muted-foreground hover:bg-muted/20";
-  return undefined;
+export function metricRowTone(r: MetricTableRow): RowTone | undefined {
+  return r.kind === "agent" ? undefined : r.kind;
 }

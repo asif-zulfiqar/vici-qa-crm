@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountState, safeReturnPath } from "../src/auth/account-state";
+import { accountScreen, accountState, safeReturnPath } from "../src/auth/account-state";
 
 const role = (key: string) => ({ key, name: key });
 
@@ -45,5 +45,37 @@ describe("safeReturnPath", () => {
   it("anything that is not a string goes to the start page", () => {
     expect(safeReturnPath(undefined)).toBe("/");
     expect(safeReturnPath({ from: "/x" })).toBe("/");
+  });
+});
+
+describe("accountScreen", () => {
+  const me = (over: Partial<{ active: boolean; roleKey: string; permissions: string[]; mustChangePassword: boolean }> = {}) => ({
+    active: over.active ?? true,
+    role: role(over.roleKey ?? "agent"),
+    permissions: over.permissions ?? ["calls.view"],
+    mustChangePassword: over.mustChangePassword ?? false,
+  });
+
+  it("opens the app for a ready user", () => {
+    expect(accountScreen(me())).toBe("app");
+  });
+
+  it("asks for a new password first, also while waiting for a role", () => {
+    expect(accountScreen(me({ mustChangePassword: true }))).toBe("change-password");
+    expect(accountScreen(me({ mustChangePassword: true, roleKey: "pending", permissions: [] }))).toBe("change-password");
+  });
+
+  it("shows the deactivated page before anything else", () => {
+    expect(accountScreen(me({ active: false, mustChangePassword: true }))).toBe("pending");
+  });
+
+  it("sends a waiting user to the pending page", () => {
+    expect(accountScreen(me({ roleKey: "pending", permissions: [] }))).toBe("pending");
+  });
+});
+
+describe("safeReturnPath and the password page", () => {
+  it("never returns to the password page after login", () => {
+    expect(safeReturnPath("/change-password")).toBe("/");
   });
 });

@@ -6,6 +6,7 @@ import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { LiveAgentResponse } from "@vici/shared";
 import { StatusBadge } from "@/components/badges";
+import { StatusTime } from "@/components/status-time";
 import { ErrorState, Spinner } from "@/components/page-state";
 import { StatusTimeline } from "@/components/status-timeline";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -15,7 +16,7 @@ import { useNow } from "@/hooks/use-now";
 import { api } from "@/lib/api";
 import { liveSeconds, minutesOld } from "@/lib/live";
 import { agentPath } from "@/lib/nav";
-import { formatDuration, formatLength, formatTimeEt, formatTimePkt } from "@/lib/time";
+import { formatDuration, formatTimeEt, formatTimePkt } from "@/lib/time";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -47,7 +48,7 @@ function LiveAgentDetail({ data, receivedAt }: { data: LiveAgentResponse; receiv
             <StatusBadge status={a.status} />
           </Field>
           <Field label="Time in status">
-            <span className="tabular-nums">{formatLength(liveSeconds(a.secondsInStatus, receivedAt, now, data.stale))}</span>
+            <StatusTime seconds={liveSeconds(a.secondsInStatus, receivedAt, now, data.stale)} startKnown={a.statusStartKnown} />
           </Field>
           <Field label="Pause code">{a.pauseCode ?? "—"}</Field>
           <Field label="Campaign">{a.campaignId ?? "—"}</Field>
@@ -59,12 +60,12 @@ function LiveAgentDetail({ data, receivedAt }: { data: LiveAgentResponse; receiv
       )}
 
       <section className="grid gap-2">
-        <h3 className="text-sm font-medium">Today so far</h3>
+        <h3 className="type-section-title">Today so far</h3>
         <StatusTimeline bands={data.bands} calls={[]} />
       </section>
 
       <section className="grid gap-2">
-        <h3 className="text-sm font-medium">Today&apos;s totals</h3>
+        <h3 className="type-section-title">Today&apos;s totals</h3>
         {today ? (
           <dl className="grid grid-cols-3 gap-x-4 gap-y-3">
             <Field label="Calls">{today.calls.toLocaleString("en-US")}</Field>
@@ -119,7 +120,7 @@ export function LiveAgentSheet({ vicidialUser, onClose }: { vicidialUser: string
         if (!open) onClose();
       }}
     >
-      <SheetContent side="right" className="w-full gap-4 overflow-y-auto data-[side=right]:sm:max-w-lg">
+      <SheetContent side="right" className="w-full gap-4 overflow-x-hidden overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
         <SheetHeader>
           <SheetTitle>{data ? `Agent ${agentLabel(data)}` : `Agent ${shown ?? ""}`}</SheetTitle>
           <SheetDescription>

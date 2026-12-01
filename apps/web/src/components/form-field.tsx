@@ -189,39 +189,4 @@ export function PlainSelect({
 }
 
 /** Three or so buttons, one chosen (e.g. Role default / Granted / Removed). */
-export function Segmented<T extends string>({
-  value,
-  options,
-  onChange,
-  ariaLabel,
-  disabled,
-}: {
-  value: T;
-  options: readonly { value: T; label: string }[];
-  onChange: (value: T) => void;
-  ariaLabel: string;
-  disabled?: boolean;
-}) {
-  return (
-    <div role="radiogroup" aria-label={ariaLabel} className="inline-flex h-7 rounded-lg border p-0.5">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={value === o.value}
-          disabled={disabled}
-          onClick={() => {
-            if (o.value !== value) onChange(o.value);
-          }}
-          className={cn(
-            "rounded-md px-2 text-xs whitespace-nowrap transition-colors disabled:opacity-50",
-            value === o.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+export { Segmented } from "./segmented";

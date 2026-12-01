@@ -82,7 +82,7 @@ function DayCheck({ day }: { day: DispoCheckDay }) {
           columns={dispoColumns}
           rows={day.rows}
           rowKey={(r) => r.status}
-          rowClassName={(r) => (r.ok ? undefined : "bg-rose-50/60 dark:bg-rose-950/20")}
+          rowTone={(r) => (r.ok ? undefined : "problem")}
           empty="No calls on this day."
           caption={`Disposition check for ${day.day}`}
         />
@@ -95,7 +95,7 @@ export function DispoCheckSection({ health }: { health: SyncHealthResponse }) {
   return (
     <section className="grid gap-4">
       <div className="grid gap-0.5">
-        <h2 className="text-base font-semibold">Disposition check</h2>
+        <h2 className="type-section-title">Disposition check</h2>
         <p className="text-sm text-muted-foreground">
           Calls per status: VICIdial&apos;s own report vs our database. A status differs when it is off by more than 5% and more
           than 3 calls.
@@ -116,7 +116,7 @@ export function SnapshotGapsSection({ health }: { health: SyncHealthResponse }) 
   return (
     <section className="grid gap-2">
       <div className="grid gap-0.5">
-        <h2 className="text-base font-semibold">Live floor gaps today</h2>
+        <h2 className="type-section-title">Live floor gaps today</h2>
         <p className="text-sm text-muted-foreground">
           Over 2 minutes without a successful live floor run. Pause times and timelines miss these periods.
         </p>

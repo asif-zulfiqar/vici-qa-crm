@@ -5,6 +5,7 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import {
+  ChangePasswordRoute,
   PendingRoute,
   PublicOnly,
   RequireAccount,
@@ -85,6 +86,7 @@ const router = createBrowserRouter([
     element: <RequireSession />,
     children: [
       { path: "/pending", element: <PendingRoute /> },
+      { path: "/change-password", element: <ChangePasswordRoute /> },
       {
         element: <RequireAccount />,
         children: [

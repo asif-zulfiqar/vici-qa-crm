@@ -3,31 +3,24 @@
 // in; up = longer calls. Agents without calls or logged-in time have no dot and are listed.
 import { useMemo } from "react";
 import type { MetricsTalkScatterResponse, TalkScatterPoint } from "@vici/shared";
-import {
-  CartesianGrid,
-  LabelList,
-  ResponsiveContainer,
-  Scatter,
-  ScatterChart,
-  Tooltip,
-  XAxis,
-  YAxis,
-  ZAxis,
-} from "recharts";
+import { CartesianGrid, LabelList, Scatter, ScatterChart, XAxis, YAxis, ZAxis } from "recharts";
 import { AgentLink } from "@/components/agent-link";
 import { ChartCard } from "@/components/charts/chart-card";
-import { ChartTooltip } from "@/components/charts/chart-tooltip";
+import { ChartTooltipBox, TooltipValueRow } from "@/components/charts/chart-tooltip";
 import { DataTable } from "@/components/data-table";
 import { ExportButtons } from "@/components/export-buttons";
 import { ErrorState } from "@/components/page-state";
+import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
 import { agentLabel } from "@/hooks/use-agents";
 import { useMetrics } from "@/hooks/use-metrics";
-import { AXIS, GRID, hoveredDatum, SERIES, SURFACE, TICK } from "@/lib/chart";
+import { SERIES, SURFACE } from "@/lib/chart";
 import type { Column } from "@/lib/columns";
 import { describeFilters, type FilterField } from "@/lib/filters";
 import { formatDuration, formatLength } from "@/lib/time";
 
 const FIELDS: readonly FilterField[] = ["dates", "agent", "team", "campaign"];
+
+const CHART_CONFIG = { agents: { label: "Agents", color: SERIES[0] } } satisfies ChartConfig;
 
 type Dot = { label: string; x: number; y: number; point: TalkScatterPoint };
 
@@ -78,7 +71,7 @@ export function TalkScatter() {
     <section className="grid gap-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="grid gap-0.5">
-          <h2 className="text-base font-semibold">Talk per call vs talk per logged-in hour</h2>
+          <h2 className="type-section-title">Talk per call vs talk per logged-in hour</h2>
           <p className="text-sm text-muted-foreground">Each dot is one agent over the whole date range.</p>
         </div>
         <ExportButtons
@@ -105,20 +98,19 @@ export function TalkScatter() {
             emptyText="No agent with calls and logged-in time for these filters."
             updating={query.isFetching && Boolean(data)}
           >
-            <ResponsiveContainer width="100%" height={300}>
-              <ScatterChart margin={{ top: 16, right: 16, bottom: 8, left: 0 }}>
-                <CartesianGrid stroke={GRID} />
+            <ChartContainer config={CHART_CONFIG} className="aspect-auto h-[320px] w-full">
+              <ScatterChart accessibilityLayer margin={{ top: 16, right: 16, bottom: 8, left: 0 }}>
+                <CartesianGrid />
                 <XAxis
                   type="number"
                   dataKey="x"
                   // Room right of the last dot for its label.
                   domain={[0, (max: number) => Math.max(1, Math.ceil(max * 1.1))]}
                   name="Talk per logged-in hour"
-                  tick={TICK}
                   tickLine={false}
-                  axisLine={{ stroke: AXIS }}
+                  axisLine={false}
                   tickFormatter={(v: number) => `${Math.round(v)} min`}
-                  label={{ value: "Talk per logged-in hour", position: "insideBottom", offset: -4, fill: AXIS, fontSize: 11 }}
+                  label={{ value: "Talk per logged-in hour", position: "insideBottom", offset: -4, className: "fill-muted-foreground", fontSize: 11 }}
                   height={40}
                 />
                 <YAxis
@@ -127,41 +119,32 @@ export function TalkScatter() {
                   // Room above the top dot for its label.
                   domain={[0, (max: number) => Math.max(10, Math.ceil(max * 1.15))]}
                   name="Talk per call"
-                  tick={TICK}
                   tickLine={false}
                   axisLine={false}
                   width={52}
                   tickFormatter={(v: number) => formatLength(v)}
                 />
                 <ZAxis range={[90, 90]} />
-                <Tooltip
+                <ChartTooltip
                   cursor={false}
                   isAnimationActive={false}
-                  content={({ active, payload }) => {
-                    const d = hoveredDatum<Dot>(active, payload);
+                  content={(props) => {
+                    const d = props.active ? (props.payload?.[0]?.payload as Dot | undefined) : undefined;
+                    if (!d) return null;
                     return (
-                      <ChartTooltip
-                        content={
-                          d
-                            ? {
-                                title: `Agent ${agentLabel(d.point)}`,
-                                rows: [
-                                  { label: "talk per call", value: formatLength(d.point.talkPerCallSec) },
-                                  { label: "talk per logged-in hour", value: perHour(d.point.talkPerLoggedInHourSec) },
-                                  { label: "calls", value: d.point.calls.toLocaleString("en-US") },
-                                ],
-                              }
-                            : null
-                        }
-                      />
+                      <ChartTooltipBox title={`Agent ${agentLabel(d.point)}`}>
+                        <div><TooltipValueRow label="Talk per call" value={formatLength(d.point.talkPerCallSec)} /></div>
+                        <div><TooltipValueRow label="Talk per logged-in hour" value={perHour(d.point.talkPerLoggedInHourSec)} /></div>
+                        <div><TooltipValueRow label="Calls" value={d.point.calls.toLocaleString("en-US")} /></div>
+                      </ChartTooltipBox>
                     );
                   }}
                 />
-                <Scatter data={dots} fill={SERIES[0]} stroke={SURFACE} strokeWidth={2} isAnimationActive={false}>
-                  <LabelList dataKey="label" position="top" offset={8} fill="var(--muted-foreground)" fontSize={11} />
+                <Scatter data={dots} fill="var(--color-agents)" stroke={SURFACE} strokeWidth={2} isAnimationActive={false}>
+                  <LabelList dataKey="label" position="top" offset={8} className="fill-muted-foreground" fontSize={11} />
                 </Scatter>
               </ScatterChart>
-            </ResponsiveContainer>
+            </ChartContainer>
             {missing.length > 0 && (
               <p className="mt-2 text-xs text-muted-foreground">
                 No dot (no calls or no logged-in time): {missing.map((p) => agentLabel(p)).join(", ")}

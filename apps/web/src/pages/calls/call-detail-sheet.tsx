@@ -6,11 +6,11 @@ import { useQuery } from "@tanstack/react-query";
 import type { CallDetailResponse, CallItem } from "@vici/shared";
 import { OutcomeBadge } from "@/components/badges";
 import { CallPlayer } from "@/components/call-player";
-import { Segmented } from "@/components/form-field";
 import { DataTable } from "@/components/data-table";
 import { ErrorState, Spinner } from "@/components/page-state";
 import { TimeCell } from "@/components/time-cell";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCan } from "@/hooks/use-can";
 import { ApiRequestError, api } from "@/lib/api";
 import type { Column } from "@/lib/columns";
@@ -47,19 +47,14 @@ export function CallDetail({ data, onOpenCall }: { data: CallDetailResponse; onO
         <CallPlayer key={call.recordingId} recordingId={call.recordingId} durationSec={call.durationSec} />
       )}
 
-      <Segmented
-        ariaLabel="Show"
-        value={tab}
-        options={[
-          { value: "call", label: "This call" },
-          { value: "lead", label: "Lead history" },
-        ]}
-        onChange={setTab}
-      />
-
-      {tab === "lead" && <LeadHistory call={call} onOpenCall={onOpenCall} />}
-      {tab === "call" && (
-        <>
+      {/* shadcn Tabs: the two views are tab panels, so screen readers hear "tab 1 of 2". */}
+      <Tabs value={tab} onValueChange={(value) => setTab(value === "lead" ? "lead" : "call")} className="gap-6">
+        <TabsList aria-label="Show">
+          <TabsTrigger value="call">This call</TabsTrigger>
+          <TabsTrigger value="lead">Lead history</TabsTrigger>
+        </TabsList>
+        <TabsContent value="lead">{tab === "lead" && <LeadHistory call={call} onOpenCall={onOpenCall} />}</TabsContent>
+        <TabsContent value="call" className="grid gap-6">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
             <Field label="Time">
               {formatDateEt(call.startedAt, true)}
@@ -94,7 +89,7 @@ export function CallDetail({ data, onOpenCall }: { data: CallDetailResponse; onO
             </Field>
           </dl>
           <section className="grid gap-2">
-            <h3 className="text-sm font-medium">
+            <h3 className="type-section-title">
               Other calls to this number{" "}
               <span className="font-normal text-muted-foreground">({otherCalls.length === 50 ? "newest 50" : otherCalls.length})</span>
             </h3>
@@ -107,8 +102,8 @@ export function CallDetail({ data, onOpenCall }: { data: CallDetailResponse; onO
               caption="Other calls to the same phone number"
             />
           </section>
-        </>
-      )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -143,7 +138,7 @@ export function CallDetailSheet({
         if (!open) onClose();
       }}
     >
-      <SheetContent side="right" className="w-full gap-4 overflow-y-auto data-[side=right]:sm:max-w-xl">
+      <SheetContent side="right" className="w-full gap-4 overflow-x-hidden overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
         <SheetHeader>
           <SheetTitle>Call details</SheetTitle>
           <SheetDescription>

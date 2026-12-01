@@ -10,6 +10,7 @@ const alert = (user: string, kind: LiveAlert["kind"]): LiveAlert => ({
   status: kind === "pause" ? "PAUSED" : kind === "wait" ? "READY" : "DISPO",
   pauseCode: kind === "pause" ? "BREAK" : null,
   secondsInStatus: 1000,
+  statusStartKnown: true,
   limitSec: 900,
 });
 

@@ -207,7 +207,7 @@ export function ShiftsEditor({ setting }: { setting: ShiftsSetting }) {
 
       {mode === "table" ? (
         <>
-          <div className="rounded-lg border">
+          <div className="min-w-0 overflow-hidden rounded-lg border [contain:inline-size]">
             <Table>
               <caption className="sr-only">Shift rules per team</caption>
               <TableHeader>
