@@ -2,9 +2,14 @@
 //   npm run dev -w @vici/api
 // On SIGINT/SIGTERM it stops taking new connections, lets open requests finish (at most 10 s)
 // and closes the database connection.
+//
+// On Vercel this file is the entrypoint: Vercel's Express detection looks for src/index.ts and
+// accepts it only when the file itself imports "express" (the type import below does that); it
+// runs the app.listen() pattern as one function.
+import type { Express } from "express";
 import { pino } from "pino";
 import { prisma } from "@vici/db";
-import { createApp } from "./app";
+import { createApp } from "./create-app";
 import { createTokenVerifier } from "./auth/token";
 import { loadEnv, type ApiEnv } from "./env";
 import { createAccessService } from "./services/access";
@@ -24,7 +29,7 @@ try {
 }
 
 const logger = pino({ level: env.LOG_LEVEL });
-const { app } = createApp({
+const { app }: { app: Express } = createApp({
   verifyToken: createTokenVerifier({ supabaseUrl: env.SUPABASE_URL }),
   access: createAccessService(prisma),
   store: createPrismaReadStore(prisma),
@@ -40,6 +45,7 @@ const { app } = createApp({
     ? createSupabaseAuthAdmin({ supabaseUrl: env.SUPABASE_URL, secretKey: env.SUPABASE_SECRET_KEY })
     : null,
   logger,
+  trustProxy: env.TRUST_PROXY,
 });
 
 const server = app.listen(env.PORT, () => {

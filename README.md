@@ -170,6 +170,7 @@ values live in `apps/web/.env`. Never commit either file.
 | `DEEPGRAM_API_KEY` | worker | Speech to text |
 | `OPENAI_API_KEY` | worker | QA scoring |
 | `PORT` | api | API port, default 4000 |
+| `TRUST_PROXY` | api | Proxies in front of the api to trust for the visitor's IP (rate limit). Empty locally; `1` on Vercel |
 | `LOG_LEVEL` | api, worker | `debug`, `info` (default), `warn` or `error`; `debug` also shows every VICIdial request |
 | `APP_TIMEZONE` / `REF_TIMEZONE` | all | Display timezones (America/New_York, Asia/Karachi) |
 | `VITE_SUPABASE_URL` | web | Supabase project URL |
@@ -185,6 +186,7 @@ Run from the repository root.
 | `npm run typecheck` | Type-checks every workspace |
 | `npm test` | Runs the test suite |
 | `npm run build` | Builds the web app for production |
+| `npm run build -w @vici/api` | Bundles the api into `apps/api/dist/index.js` (what Vercel runs; see [Deploy on Vercel](#deploy-on-vercel-testing)) |
 | `npm run db:migrate` | Applies the committed database migrations |
 | `npm run sync:once -w @vici/worker` | Runs every sync job once for today, prints a summary and exits |
 | `npm run sync:once -w @vici/worker -- --date=2026-11-24` | The same for a past day (no live floor) |
@@ -264,6 +266,104 @@ The browser never sees the recording URL (it holds the customer's phone number).
 certificate checks stay on; if the recording server's certificate does not match, the stream
 answers 502 and the api log shows the reason.
 
+## Deploy on Vercel (testing)
+
+Two of the three parts run on Vercel, as two projects from the same GitHub repo:
+
+| Part | Vercel project | Root Directory | What Vercel makes of it |
+| --- | --- | --- | --- |
+| Dashboard (`apps/web`) | project 1 | `apps/web` | A static site (Vite build) |
+| API (`apps/api`) | project 2 | `apps/api` | One function running the Express app (`src/index.ts`, bundled into `dist/index.js`), in Portland (`pdx1`, next to the database) |
+| Worker (`apps/worker`) | none | | Stays on the computer whose IP DialerGiants whitelisted: it runs all the time and needs a fixed IP |
+
+The browser only talks to the dashboard's address: `apps/web/vercel.json` forwards `/api/*` to
+the API project (no CORS), with CDN caching of those answers switched off. Every other path that
+is not a file gets `index.html`, so a refresh on `/calls?...` works.
+
+Files: `apps/web/vercel.json` (forwarding), `apps/api/vercel.json` (region, build command
+`npm run build`, output `dist`) and `apps/api/build.mjs`. Vercel compiles each TypeScript file on
+its own, which breaks our imports and the workspace packages that export TypeScript source, so
+`build.mjs` bundles the api with esbuild into one file; npm packages stay outside the bundle and
+Vercel copies them into the function. Locally the api still runs from source (`npm run dev`).
+Secrets go only into the Vercel dashboard (Settings → Environment Variables), never into a file
+in the repo.
+
+### 1. API project (first: the dashboard needs its address)
+
+1. vercel.com → **Add New… → Project** → import the GitHub repo.
+2. **Project Name**: for example `vici-qa-crm-api`.
+3. **Root Directory** → Edit → choose `apps/api` → Continue. Leave "Include files outside the
+   root directory" on (the api uses `packages/db` and `packages/shared`).
+4. **Framework Preset**: Express (detected). Leave Build and Output Settings as they are:
+   `apps/api/vercel.json` sets the build command and the output folder.
+5. **Environment Variables**: add the API rows of the table below.
+6. **Deploy**. Then copy the production domain (Project → Domains, for example
+   `vici-qa-crm-api.vercel.app`).
+7. Settings → General → **Node.js Version**: the newest offered (we develop on Node 26).
+
+### 2. Point the dashboard at the API
+
+In `apps/web/vercel.json` replace `REPLACE-WITH-API-DOMAIN.vercel.app` with the API domain from
+step 6 (only the host, the `/api/:path*` part stays). Commit and push.
+
+### 3. Dashboard project
+
+1. **Add New… → Project** → the same repo again.
+2. **Project Name**: for example `vici-qa-crm`.
+3. **Root Directory**: `apps/web`. **Framework Preset**: Vite (detected). Leave the rest.
+4. **Environment Variables**: the two `VITE_` rows below.
+5. **Deploy**.
+6. Supabase dashboard → Authentication → URL Configuration: add the dashboard URL to the
+   Redirect URLs (and as Site URL if this is the main address). Password login works without
+   it; e-mail links (password reset) need it.
+
+### Environment variables on Vercel
+
+| Variable | Project | Value |
+| --- | --- | --- |
+| `DATABASE_URL` | API | Same as the local `.env` (transaction pooler, port 6543, `?pgbouncer=true`) |
+| `SUPABASE_URL` | API | Same as the local `.env` |
+| `AUDIO_LINK_SECRET` | API | Same as local, or a new one (links made by one server then do not work on the other, which is harmless) |
+| `RECORDING_HOSTS` | API | Same as the local `.env` |
+| `RECORDING_HOST_MAP` | API | Same as the local `.env` (leave it out if empty) |
+| `SUPABASE_SECRET_KEY` | API | Same as the local `.env`; optional (without it creating users answers 503) |
+| `LOG_LEVEL` | API | `info` |
+| `TRUST_PROXY` | API | `1` (Vercel only; keep it empty locally) |
+| `VITE_SUPABASE_URL` | Dashboard | Same as `apps/web/.env` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Dashboard | Same as `apps/web/.env` |
+
+Not on Vercel: `VICIDIAL_*` (only the worker calls VICIdial), `DIRECT_URL` (migrations run from
+your computer with `npm run db:migrate`), `SUPABASE_PUBLISHABLE_KEY`, `DEEPGRAM_API_KEY`,
+`OPENAI_API_KEY`, `PORT`.
+
+### Check before deploying (on your computer)
+
+`npx vercel build` builds a project the way Vercel does, without deploying. On Windows it needs
+Developer Mode (Settings → System → For developers), because the CLI makes symlinks.
+
+```bash
+cd apps/api && npx vercel link && npx vercel build   # then the same in apps/web
+```
+
+`vercel build` first runs the project's install (`npm install`) and build. The output lands in
+`.vercel/output` (git-ignored); the api is one function in `.vercel/output/functions/index.func`.
+Never run `vercel deploy`: pushing to GitHub deploys.
+
+### After deploying
+
+1. `https://<api domain>/api/health` → `{"ok":true,...}`.
+2. Dashboard URL → login → the live floor shows data (the worker on your computer keeps filling
+   the database).
+3. A recording plays. If the recording server only lets whitelisted IPs in, the api on Vercel
+   is refused (502, api log `recording not streamed` with the reason): then we need Vercel
+   Static IPs (paid) or a server for the api.
+4. Vercel → API project → Logs: most requests well under 1 s.
+5. Rate limit per visitor: in the browser's Network tab, a `/api/...` answer has the header
+   `RateLimit: ...; r=<left>`. Open the dashboard on two different internet connections (laptop
+   and phone on mobile data): each should count down on its own. If both count down together,
+   the api sees every visitor as the same Vercel IP; tell the developer (the limit would then
+   be per user instead).
+
 ## When something does not work
 
 See [`docs/DEBUGGING.md`](docs/DEBUGGING.md): from what you see (a status code, an empty page,
@@ -289,4 +389,5 @@ server and the decisions behind the design.
 
 ## Status
 
-In development. Deployment instructions will be added once the production server is set up.
+In development. A test deployment runs on Vercel (see [Deploy on Vercel](#deploy-on-vercel-testing));
+instructions for the production server will be added once it is set up.

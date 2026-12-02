@@ -7,3 +7,5 @@ dist/
 .DS_Store
 packages/db/src/generated/
 docs/owner/final-scope-2026-11-25.pdf
+# Vercel CLI link and local build output (vercel link / vercel build)
+.vercel/

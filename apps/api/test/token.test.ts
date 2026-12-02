@@ -93,7 +93,16 @@ describe("env", () => {
       RECORDING_HOSTS: new Set(["recordings.example.test"]),
       RECORDING_HOST_MAP: new Map(),
       SUPABASE_SECRET_KEY: undefined,
+      TRUST_PROXY: 0,
     });
+  });
+
+  it("TRUST_PROXY: empty or missing = 0, a hop count 0-5; 'true' or more hops is refused", () => {
+    expect(loadEnv({ ...base, TRUST_PROXY: "" }).TRUST_PROXY).toBe(0);
+    expect(loadEnv({ ...base, TRUST_PROXY: " 1 " }).TRUST_PROXY).toBe(1);
+    for (const bad of ["true", "6", "-1", "1.5", "yes"]) {
+      expect(() => loadEnv({ ...base, TRUST_PROXY: bad }), bad).toThrow("check these variables in the root .env: TRUST_PROXY");
+    }
   });
 
   it("SUPABASE_SECRET_KEY is optional: empty counts as not set; a short value is refused without printing it", () => {

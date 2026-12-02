@@ -222,6 +222,21 @@ describe("errors and limits", () => {
     expect(res.status).toBe(429);
     expect(await res.json()).toMatchObject({ error: { code: "too_many_requests" } });
   });
+
+  it("TRUST_PROXY: behind a proxy the limit counts each visitor (X-Forwarded-For), not the proxy", async () => {
+    const call = await serve(testApp({ rateLimitPerMinute: 1, trustProxy: 1 }).app);
+    const from = (ip: string) => call("/api/health", { headers: { "X-Forwarded-For": ip } });
+    expect((await from("198.51.100.1")).status).toBe(200);
+    expect((await from("198.51.100.2")).status).toBe(200);
+    expect((await from("198.51.100.1")).status).toBe(429);
+  });
+
+  it("without TRUST_PROXY the header is ignored (a visitor cannot pick a new IP to dodge the limit)", async () => {
+    const call = await serve(testApp({ rateLimitPerMinute: 1 }).app);
+    const from = (ip: string) => call("/api/health", { headers: { "X-Forwarded-For": ip } });
+    expect((await from("198.51.100.1")).status).toBe(200);
+    expect((await from("198.51.100.2")).status).toBe(429);
+  });
 });
 
 describe("safeRequestPath", () => {

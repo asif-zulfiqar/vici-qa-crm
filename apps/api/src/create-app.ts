@@ -54,11 +54,16 @@ export type AppDeps = {
   now?: () => Date;
   /** Requests per minute per IP on /api. */
   rateLimitPerMinute?: number;
+  /** Proxies in front of the api to trust for the visitor's IP (env TRUST_PROXY); 0 = none. */
+  trustProxy?: number;
 };
 
 export function createApp(deps: AppDeps): { app: express.Express; routes: RouteInfo[] } {
   const app = express();
   app.disable("x-powered-by");
+  // Behind Vercel the connection comes from its proxy; with 1 trusted hop req.ip is the visitor's
+  // IP from X-Forwarded-For, so the rate limit counts each visitor, not the proxy.
+  if (deps.trustProxy) app.set("trust proxy", deps.trustProxy);
 
   app.use(helmet());
   app.use(requestLogger(deps.logger));

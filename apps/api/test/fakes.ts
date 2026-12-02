@@ -7,7 +7,7 @@
 //   change is seen by the very next request, as in the real app.
 import { pino } from "pino";
 import { PERMISSIONS, type PermissionsDb } from "@vici/db";
-import { createApp, type AppDeps } from "../src/app";
+import { createApp, type AppDeps } from "../src/create-app";
 import { InvalidToken, type TokenVerifier } from "../src/auth/token";
 import type { AudioDeps } from "../src/routes/audio";
 import { createAccessService } from "../src/services/access";

@@ -1,7 +1,7 @@
 // The environment values the api needs, checked with zod at start.
 // Errors name the variables, never their values. SUPABASE_SECRET_KEY is optional and goes only
 // to the user-creation service (services/auth-admin.ts); without it POST /api/admin/users
-// answers 503 and the rest of the api runs.
+// answers 503 and the rest of the api runs. TRUST_PROXY is set only behind a proxy (Vercel: 1).
 import { z } from "zod";
 import { parseHostList, parseHostMap } from "./lib/recording-fetch";
 
@@ -10,6 +10,17 @@ const schema = z.object({
   SUPABASE_URL: z.url().transform((url) => url.replace(/\/+$/, "")),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  /**
+   * How many proxies in front of the api to trust for the visitor's IP (X-Forwarded-For), used
+   * by the rate limit. Empty or 0 = none (local: the browser connects directly). On Vercel: 1.
+   * Never "true": then anyone could choose their IP with the header.
+   */
+  TRUST_PROXY: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value.trim() === "" ? "0" : value.trim()))
+    .pipe(z.string().regex(/^[0-5]$/, "must be a number of proxies, 0-5"))
+    .transform(Number),
   /** Signs audio links. 64 hex characters = 32 random bytes (see README). */
   AUDIO_LINK_SECRET: z
     .string()
