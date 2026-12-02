@@ -7,6 +7,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
   server: { proxy: { "/api": "http://localhost:4000" } },
+  preview: { allowedHosts: [".ngrok-free.app", ".ngrok.app", "marine-punch-game.ngrok-free.dev"] },
   optimizeDeps: {
     // Bundle these when the dev server starts, not when a page first needs them. Otherwise
     // Vite finds them while the app is open, bundles React again and reloads, and the open
